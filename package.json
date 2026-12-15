@@ -1,7 +1,7 @@
 {
   "name": "@Arthur0724/dsh-store",
-  "version": "0.1.0",
-  "description": "An App Store-style storefront for DSH plugins: full-library search, featured picks, and an opt-in For you feed.",
+  "version": "0.2.0",
+  "description": "An App Store-style storefront for DSH plugins with Today, Games, Apps, and Search, category filters, previews, and glass surfaces.",
   "type": "module",
   "license": "MIT",
   "author": "Arthur0724",

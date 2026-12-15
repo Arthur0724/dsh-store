@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 — 2026-12-15
+
+- Restructured the Store around App Store-style navigation: **Today**, **Games**, **Apps**, and **Search**.
+- Added category-chip sub-navigation for Games, Apps, and Search, plus a dedicated Search field.
+- Today cards now load a README screenshot preview and sit on a translucent glass surface with a WebGL shader backdrop.
+- Featured and detail headers use the same glass/shader treatment; library cards use per-plugin accent washes.
+- Fixed the GitHub Release workflow packaging step and moved distribution to GitHub (`@Arthur0724/dsh-store`).
+
 ## 0.1.0 — 2026-12-15
 
 Initial release.

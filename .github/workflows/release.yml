@@ -17,6 +17,7 @@ jobs:
         with:
           node-version: 24
       - run: npm run check
+      - run: mkdir -p dist
       - run: npm pack --pack-destination dist
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
