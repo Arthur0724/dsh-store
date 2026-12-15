@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Plugin store",
+    "description": "Adds a Store tab under Plugins with search and filters over the whole plugin index, shortened plugin cards, and an opt-in For you feed. While turned on, it sends shortened excerpts of recent session messages to your configured model to build a work profile and rank plugins; it reads sessions only then. Requires the Custom plugin indexes bundle with at least one index source."
+  }
+}

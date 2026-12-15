@@ -1,0 +1,3 @@
+- insert:
+    - id: dsh-store
+      name: '@local/dsh-store'
