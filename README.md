@@ -18,4 +18,4 @@ Open **Plugins → Store**.
 
 ## Releasing
 
-Update `version` and `CHANGELOG.md`, commit, then create and push a tag such as `v0.1.1`. The `Release` workflow runs the checks and publishes the package to npm using the `NPM_TOKEN` repository secret. The `Check` workflow runs syntax and packaging checks on pushes and pull requests.
+Update `version` and `CHANGELOG.md`, commit, then create and push a tag such as `v0.1.1`. The `Release` workflow runs the checks, creates the package tarball, and opens a GitHub Release for that tag. The `Check` workflow runs syntax and packaging checks on pushes and pull requests.

@@ -6,11 +6,7 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "check": "node --check index.js && node --check client.js",
-    "prepublishOnly": "npm run check"
-  },
-  "publishConfig": {
-    "access": "public"
+    "check": "node --check index.js && node --check client.js"
   },
   "engines": {
     "dsh": "^0.3.0-rc.1"
