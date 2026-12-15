@@ -29,6 +29,8 @@ window.__ModuleLoader__.load({
         sortBestMatch: 'Best match',
         sortNewest: 'Newest',
         indexLabel: 'Index',
+        featured: 'Featured',
+        screenshots: 'Screenshots',
         resultCount: '{count} plugins',
         starsTitle: 'GitHub stars',
         downloadsTotalTitle: 'npm downloads (all time)',
@@ -92,6 +94,8 @@ window.__ModuleLoader__.load({
         sortBestMatch: '最佳匹配',
         sortNewest: '最新',
         indexLabel: '索引',
+        featured: '精选',
+        screenshots: '截图',
         resultCount: '{count} 个插件',
         starsTitle: 'GitHub 星标',
         downloadsTotalTitle: 'npm 累计下载量',
@@ -389,6 +393,46 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function detailImageUrl(documentId, destination) {
+      if (typeof destination !== 'string' || destination === '') return undefined;
+      if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/iu.test(destination)) {
+        return /^https?:\/\//iu.test(destination) ? destination : undefined;
+      }
+      try {
+        const route = `api/plugin-market/detail-file?document=${encodeURIComponent(String(documentId))}&path=${encodeURIComponent(destination)}`;
+        return new URL(route, document.baseURI).href;
+      } catch {
+        return undefined;
+      }
+    }
+
+    function extractGallery(markdown, documentId) {
+      if (typeof markdown !== 'string' || markdown === '') return [];
+      const text = markdown.replace(/```[\s\S]*?```/gu, ' ');
+      const candidates = [];
+      const markdownImages = /!\[([^\]]*)\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/gu;
+      let match;
+      while ((match = markdownImages.exec(text)) !== null) {
+        const destination = match[2].startsWith('<') && match[2].endsWith('>') ? match[2].slice(1, -1) : match[2];
+        candidates.push({ alt: match[1], destination });
+      }
+      const htmlImages = /<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/giu;
+      while ((match = htmlImages.exec(text)) !== null) candidates.push({ alt: '', destination: match[1] });
+      const rejected = /(?:shields\.io|badgen\.net|badge\.fury\.io|codecov\.io|coveralls\.io|travis-ci|circleci\.com|david-dm\.org|nodei\.co|snyk\.io|img\.shields|github\.com\/[^)]*\/badge)/iu;
+      const seen = new Set();
+      const images = [];
+      for (const candidate of candidates) {
+        if (candidate.destination === '' || rejected.test(candidate.destination)) continue;
+        if (candidate.alt.length <= 40 && /badge|license|build status|coverage|npm version/iu.test(candidate.alt)) continue;
+        const src = detailImageUrl(documentId, candidate.destination);
+        if (src === undefined || seen.has(src)) continue;
+        seen.add(src);
+        images.push({ src, alt: candidate.alt.trim() });
+        if (images.length >= 6) break;
+      }
+      return images;
+    }
+
     function clickAffinity(feedback) {
       const categories = new Map();
       const keywords = new Map();
@@ -493,6 +537,48 @@ window.__ModuleLoader__.load({
               ` ${formatCompact(downloads, language)}`));
     }
 
+    function EntryGallery({ entry, t, ctx }) {
+      const [images, setImages] = useState([]);
+      const [failed, setFailed] = useState([]);
+      const sourceUrl = typeof entry.sourceUrl === 'string' ? entry.sourceUrl : '';
+      const version = entry.primaryVersion?.version;
+      const language = languageOf(ctx);
+      useEffect(() => {
+        let cancelled = false;
+        setFailed([]);
+        setImages([]);
+        const market = ctx.remote?.pluginMarket;
+        if (sourceUrl === '' || typeof version !== 'string' || typeof market?.readEntryDetail !== 'function') {
+          return () => { cancelled = true; };
+        }
+        (async () => {
+          try {
+            const answer = await market.readEntryDetail(sourceUrl, entry.name, version, language);
+            if (cancelled) return;
+            if (!answer?.ok || answer.value?.status !== 'found') return;
+            setImages(extractGallery(answer.value.markdown, answer.value.document));
+          } catch {
+            // The detail page remains usable without a gallery.
+          }
+        })();
+        return () => { cancelled = true; };
+      }, [entry.name, sourceUrl, version, language, ctx]);
+      const visible = images.filter(image => !failed.includes(image.src));
+      if (visible.length === 0) return null;
+      return h('section', { className: 'dsh-store-gallerySection' },
+        h('h3', { className: 'dsh-store-sectionTitle' }, t('screenshots')),
+        h('div', { className: 'dsh-store-gallery', role: 'list', tabIndex: 0, 'aria-label': t('screenshots') },
+          visible.map(image => h('figure', { className: 'dsh-store-galleryItem', role: 'listitem', key: image.src },
+            h('img', {
+              className: 'dsh-store-galleryImg',
+              src: image.src,
+              alt: image.alt === '' ? t('screenshots') : image.alt,
+              loading: 'lazy',
+              referrerPolicy: 'no-referrer',
+              onError: () => setFailed(previous => previous.includes(image.src) ? previous : [...previous, image.src]),
+            })))));
+    }
+
     function EntryAction({ entry, title, t, install, openPackage, onAction }) {
       const status = entry.installation?.status ?? 'not-installed';
       const version = entry.primaryVersion;
@@ -588,7 +674,7 @@ window.__ModuleLoader__.load({
           h('span', null, t('back'))),
         h('div', { className: 'dsh-store-detail' },
           h('div', { className: 'dsh-store-detailHead' },
-            h(EntryIcon, { entry, size: 64 }),
+            h(EntryIcon, { entry, size: 80 }),
             h('div', { className: 'dsh-store-detailHeadText' },
               h('h2', { className: 'dsh-store-detailTitle' }, title),
               typeof entry.name === 'string' && entry.name !== '' && entry.name !== title
@@ -603,6 +689,7 @@ window.__ModuleLoader__.load({
                 ? h('span', { className: 'dsh-store-chip' }, entry.categoryTitle)
                 : null),
             h(EntryAction, { entry, title, t, install, openPackage, onAction })),
+          h(EntryGallery, { entry, t, ctx }),
           typeof entry.whatItDoes === 'string' && entry.whatItDoes !== ''
             ? h('section', { className: 'dsh-store-detailSection' },
                 h('h3', { className: 'dsh-store-sectionTitle' }, t('whatItDoes')),
@@ -686,6 +773,32 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dsh-store-feedActions' },
           h(EntryAction, { entry, title, t, install, openPackage, onAction }),
           h('button', { type: 'button', className: 'dsh-store-linkButton', onClick: onNext }, t('showAnother'))));
+    }
+
+    function FeaturedCard({ entry, t, ctx, install, openPackage, onOpen, onAction }) {
+      const title = displayTitle(entry, ctx);
+      const description = displayDescription(entry, ctx) || t('noDescription');
+      const packageName = typeof entry.name === 'string' ? entry.name : '';
+      const showPackage = packageName !== '' && packageName !== title;
+      const showAuthor = !packageName.startsWith('@') && typeof entry.author === 'string' && entry.author !== '';
+      return h('section', { className: 'dsh-store-featuredSection', 'aria-label': t('featured') },
+        h('div', { className: 'dsh-store-featuredLabel' }, t('featured')),
+        h('article', { className: 'dsh-store-featured' },
+          h('button', {
+            type: 'button',
+            className: 'dsh-store-featuredMain',
+            onClick: () => onOpen(entry),
+          },
+            h(EntryIcon, { entry, size: 72 }),
+            h('span', { className: 'dsh-store-featuredBody' },
+              h('span', { className: 'dsh-store-featuredTitle' }, title),
+              showPackage ? h('span', { className: 'dsh-store-package' }, packageName) : null,
+              showAuthor
+                ? h('span', { className: 'dsh-store-author' }, t('by', { author: entry.author }))
+                : null,
+              h(EntryStats, { entry, t, ctx }),
+              h('span', { className: 'dsh-store-featuredDesc' }, description))),
+          h(EntryAction, { entry, title, t, install, openPackage, onAction })));
     }
 
     function StoreView(props) {
@@ -957,9 +1070,9 @@ window.__ModuleLoader__.load({
         setSelected(null);
       }
 
-      function openEntry(entry) {
+      function openEntry(entry, sourceUrl) {
         recordClick(entry);
-        setSelected(entry);
+        setSelected(typeof sourceUrl === 'string' && sourceUrl !== '' ? { ...entry, sourceUrl } : entry);
       }
 
       function nextFeed() {
@@ -1033,6 +1146,12 @@ window.__ModuleLoader__.load({
               h('p', { className: 'dsh-store-muted' }, t('noIndexesBody')));
           }
           const hasData = browse.data !== null && browse.data !== undefined;
+          const canFeature = hasData && searchText === '' && category === '' && sortId === 'default';
+          const featuredIndex = canFeature
+            ? entries.findIndex(entry => entry.primaryVersion?.compatibility?.compatible === true || entry.primaryVersion?.compatibility?.exempted === true)
+            : -1;
+          const featuredEntry = featuredIndex >= 0 ? entries[featuredIndex] : null;
+          const gridEntries = featuredEntry === null ? entries : entries.filter((_, index) => index !== featuredIndex);
           return h(Fragment, null,
             h('div', { className: 'dsh-store-toolbar' },
               h('label', { className: 'dsh-store-search' },
@@ -1095,17 +1214,31 @@ window.__ModuleLoader__.load({
               : entries.length === 0
                 ? h('div', { className: 'dsh-store-empty' }, h('p', { className: 'dsh-store-muted' }, t('resultEmpty')))
                 : h(Fragment, null,
-                    h('div', { className: 'dsh-store-grid' },
-                      entries.map(entry => h(PluginCard, {
-                        key: entry.name,
-                        entry,
-                        t,
-                        ctx,
-                        install,
-                        openPackage,
-                        onOpen: openEntry,
-                        onAction: () => recordClick(entry),
-                      }))),
+                    featuredEntry !== null
+                      ? h(FeaturedCard, {
+                          key: 'featured',
+                          entry: featuredEntry,
+                          t,
+                          ctx,
+                          install,
+                          openPackage,
+                          onOpen: entry => openEntry(entry, selectedIndex),
+                          onAction: () => recordClick(featuredEntry),
+                        })
+                      : null,
+                    gridEntries.length > 0
+                      ? h('div', { className: 'dsh-store-grid' },
+                          gridEntries.map(entry => h(PluginCard, {
+                            key: entry.name,
+                            entry,
+                            t,
+                            ctx,
+                            install,
+                            openPackage,
+                            onOpen: entry => openEntry(entry, selectedIndex),
+                            onAction: () => recordClick(entry),
+                          })))
+                      : null,
                     browse.data.nextOffset !== null
                       ? h('div', { className: 'dsh-store-row dsh-store-center' },
                           h('button', {
@@ -1194,7 +1327,7 @@ window.__ModuleLoader__.load({
                 ctx,
                 install,
                 openPackage,
-                onOpen: openEntry,
+                onOpen: entry => openEntry(entry, feed.indexUrl),
                 onAction: () => recordClick(current),
                 onNext: nextFeed,
               }),
@@ -1222,6 +1355,7 @@ window.__ModuleLoader__.load({
 .dsh-store-root{display:flex;flex-direction:column;gap:16px;min-width:0;color:var(--dsw-alias-label-primary);}
 .dsh-store-root *{box-sizing:border-box;}
 .dsh-store-root button:focus-visible,.dsh-store-root select:focus-visible,.dsh-store-root input:focus-visible,.dsh-store-root a:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px;}
+.dsh-store-root .dsh-store-gallery:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px;}
 .dsh-store-srOnly{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}
 .dsh-store-switch{display:inline-flex;align-self:flex-start;gap:2px;padding:2px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);}
 .dsh-store-switchBtn{display:inline-flex;align-items:center;height:30px;padding:0 12px;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;}
@@ -1254,7 +1388,7 @@ window.__ModuleLoader__.load({
 .dsh-store-chip{display:inline-flex;align-items:center;max-width:100%;padding:2px 8px;overflow:hidden;border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;text-overflow:ellipsis;white-space:nowrap;}
 .dsh-store-action{display:inline-flex;flex:none;align-items:center;justify-content:center;min-height:30px;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;font-weight:400;line-height:20px;white-space:nowrap;cursor:pointer;}
 .dsh-store-action:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}
-.dsh-store-action.is-primary{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);font-weight:500;}
+.dsh-store-action.is-primary{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-1);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-brand-primary);font-weight:600;}
 .dsh-store-action:disabled{opacity:.5;cursor:not-allowed;}
 .dsh-store-linkButton{padding:4px 2px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;}
 .dsh-store-linkButton:hover{color:var(--dsw-alias-label-primary);text-decoration:underline;}
@@ -1277,6 +1411,14 @@ window.__ModuleLoader__.load({
 .dsh-store-feedActionsRow{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;}
 .dsh-store-context{display:flex;flex-direction:column;gap:6px;padding-top:12px;border-top:0.5px solid var(--dsw-alias-border-l2);min-width:0;}
 .dsh-store-contextText{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere;}
+.dsh-store-featuredSection{display:flex;flex-direction:column;gap:8px;min-width:0;}
+.dsh-store-featuredLabel{font-size:12px;font-weight:600;line-height:18px;letter-spacing:.08em;text-transform:uppercase;color:var(--dsw-alias-label-secondary);}
+.dsh-store-featured{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:18px;padding:22px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-bg-layer-1);background-image:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 16%,var(--dsw-alias-bg-layer-1)) 0%,var(--dsw-alias-bg-layer-1) 65%);}
+.dsh-store-featuredMain{display:flex;flex:1 1 320px;align-items:flex-start;gap:16px;min-width:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;}
+.dsh-store-featuredBody{display:flex;flex:1;flex-direction:column;gap:4px;min-width:0;}
+.dsh-store-featuredTitle{font-size:22px;font-weight:600;line-height:30px;overflow-wrap:anywhere;}
+.dsh-store-featuredDesc{display:-webkit-box;overflow:hidden;margin-top:4px;font-size:14px;line-height:21px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:3;}
+.dsh-store-featured > .dsh-store-action{align-self:center;}
 .dsh-store-sectionTitle{margin:0;font-size:14px;font-weight:500;line-height:20px;}
 .dsh-store-feedCard{display:flex;flex-direction:column;gap:14px;padding:22px;border:1px solid var(--dsw-alias-border-l1);border-top:3px solid var(--dsw-alias-brand-primary);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-bg-layer-1);}
 .dsh-store-feedMain{display:flex;flex-direction:column;gap:12px;width:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;}
@@ -1292,13 +1434,17 @@ window.__ModuleLoader__.load({
 .dsh-store-back{display:inline-flex;align-items:center;align-self:flex-start;gap:4px;padding:2px 0;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;}
 .dsh-store-back:hover{color:var(--dsw-alias-label-primary);}
 .dsh-store-detail{display:flex;flex-direction:column;gap:16px;min-width:0;}
-.dsh-store-detailHead{display:flex;align-items:flex-start;gap:14px;min-width:0;}
+.dsh-store-detailHead{display:flex;align-items:flex-start;gap:16px;min-width:0;padding:20px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-bg-layer-1);background-image:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,var(--dsw-alias-bg-layer-1)) 0%,var(--dsw-alias-bg-layer-1) 60%);}
 .dsh-store-detailHeadText{display:flex;flex:1;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;}
-.dsh-store-detailTitle{margin:0;font-size:20px;font-weight:500;line-height:28px;overflow-wrap:anywhere;}
+.dsh-store-detailTitle{margin:0;font-size:24px;font-weight:600;line-height:32px;overflow-wrap:anywhere;}
 .dsh-store-detailDescription{margin:0;font-size:14px;line-height:22px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
 .dsh-store-detailBody,.dsh-store-detailWhat{margin:0;font-size:14px;line-height:22px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
 .dsh-store-detailWhat{font-size:16px;line-height:24px;color:var(--dsw-alias-label-primary);}
 .dsh-store-detailSection{display:flex;flex-direction:column;gap:6px;}
+.dsh-store-gallerySection{display:flex;flex-direction:column;gap:8px;min-width:0;}
+.dsh-store-gallery{display:flex;gap:12px;overflow-x:auto;padding:2px 2px 8px;scroll-snap-type:x proximity;}
+.dsh-store-galleryItem{flex:0 0 auto;margin:0;min-width:0;scroll-snap-align:start;}
+.dsh-store-galleryImg{display:block;max-width:min(420px,70vw);max-height:260px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-2);}
 .dsh-store-facts{display:flex;flex-direction:column;margin:0;}
 .dsh-store-fact{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:42px;padding:8px 2px;border-bottom:0.5px solid var(--dsw-alias-border-l2);}
 .dsh-store-fact dt{flex:none;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);}
@@ -1312,7 +1458,9 @@ window.__ModuleLoader__.load({
   .dsh-store-feedCard{padding:16px;}
   .dsh-store-feedTitle{font-size:18px;line-height:26px;}
   .dsh-store-what{font-size:16px;line-height:24px;}
-  .dsh-store-detailHead{flex-wrap:wrap;}
+  .dsh-store-featured{padding:16px;}
+  .dsh-store-featuredTitle{font-size:20px;line-height:28px;}
+  .dsh-store-detailHead{flex-wrap:wrap;padding:16px;}
   .dsh-store-detailHead .dsh-store-action{margin-left:auto;}
 }
 `;
