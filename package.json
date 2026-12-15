@@ -1,10 +1,24 @@
 {
-  "name": "@local/dsh-store",
+  "name": "@Arthur0724/dsh-store",
   "version": "0.1.0",
-  "private": true,
-  "description": "A simpler plugin store: full-library search, glanceable cards, and an opt-in For you feed.",
+  "description": "An App Store-style storefront for DSH plugins: full-library search, featured picks, and an opt-in For you feed.",
   "type": "module",
   "license": "MIT",
+  "author": "Arthur0724",
+  "homepage": "https://github.com/Arthur0724/dsh-store#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Arthur0724/dsh-store.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Arthur0724/dsh-store/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "plugin-store",
+    "marketplace"
+  ],
   "scripts": {
     "check": "node --check index.js && node --check client.js"
   },

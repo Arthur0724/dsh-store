@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-store',
+  id: '@Arthur0724/dsh-store',
   factory(require) {
     const React = require('react');
     const { Fragment, useEffect, useRef, useState } = React;

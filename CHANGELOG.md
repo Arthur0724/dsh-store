@@ -11,3 +11,4 @@ Initial release.
 - Cards show the full package name when it differs from the display title, and GitHub stars / npm downloads when the index declares them.
 - Plugin detail pages use an App Store-style header, stats, and a screenshots strip sourced from the plugin's README when available.
 - Click feedback is stored locally; **Turn off and clear** removes it and the cached feed.
+- Distributed from GitHub: install with `github:Arthur0724/dsh-store#v0.1.0`.
