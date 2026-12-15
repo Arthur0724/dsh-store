@@ -2,27 +2,47 @@ window.__ModuleLoader__.load({
   id: '@Arthur0724/dsh-store',
   factory(require) {
     const React = require('react');
-    const { Fragment, useEffect, useRef, useState } = React;
+    const { Fragment, useEffect, useMemo, useRef, useState } = React;
     const h = React.createElement;
+
+    const markdownPrimitives = (() => {
+      for (const specifier of ['@deepseek-ai/dsh-client-ui-primitives/client', '@deepseek-ai/dsh-client-ui-primitives']) {
+        try {
+          const candidate = require(specifier);
+          if (candidate !== null && typeof candidate === 'object'
+            && typeof candidate.DetailDocument === 'function'
+            && typeof candidate.detailDocumentState === 'function'
+            && typeof candidate.useDetailDocumentLabels === 'function') {
+            return candidate;
+          }
+        } catch {
+          // An older build without the public markdown document falls back to this plugin's renderer.
+        }
+      }
+      return null;
+    })();
 
     const NS = 'dshStore';
     const API_PATH = 'api/dsh-store/for-you';
+    const README_PATH = 'api/dsh-store/readme';
     const PAGE_SIZE = 40;
     const FEED_TTL_MS = 12 * 60 * 60 * 1000;
     const STORAGE = {
       feedback: 'dsh-store:v1:feedback',
       consent: 'dsh-store:v1:consent',
       feed: 'dsh-store:v1:feed',
+      hideUnavailable: 'dsh-store:v1:hide-unavailable',
     };
 
     const STRINGS = {
       en: {
         title: 'Store',
-        tabAll: 'All plugins',
-        tabForYou: 'For you',
+        panelLabel: 'Plugin Store',
+        pageTitle: 'Plugin Store',
+        pageSubtitle: 'Preview and install plugins for your DSH workspace.',
         tabToday: 'Today',
-        tabGames: 'Games',
-        tabApps: 'Apps',
+        tabTop: 'Top',
+        tabLibrary: 'Library',
         tabSearch: 'Search',
         searchLabel: 'Search all plugins',
         searchPlaceholder: 'Search by name, task, or author…',
@@ -33,9 +53,27 @@ window.__ModuleLoader__.load({
         sortBestMatch: 'Best match',
         sortNewest: 'Newest',
         indexLabel: 'Index',
-        featured: 'Featured',
-        screenshots: 'Screenshots',
+        hideUnavailable: 'Hide unavailable',
+        hiddenUnavailable: '{count} unavailable hidden',
+        hiddenUnavailableHint: 'Hide plugins that cannot be installed on this DSH version.',
+        allHidden: 'Every matching plugin is unavailable. Turn off “Hide unavailable” to show them.',
+        sidebarGuideDescription: 'Browse, preview, and install plugins without leaving your conversation.',
         preview: 'Preview',
+        previewOne: '1 preview',
+        previews: '{count} previews',
+        fullDescription: 'Full description',
+        readmeFromGithub: 'README from GitHub',
+        detailTitle: 'Description',
+        detailLoading: 'Loading full description…',
+        copy: 'Copy',
+        copied: 'Copied',
+        codeBlockTitle: 'Code',
+        codeBlockWrap: 'Wrap',
+        codeBlockUnwrap: 'Unwrap',
+        detailFootnotes: 'Footnotes',
+        topCaption: 'Ranked by the selected index.',
+        showMorePicks: 'Show more picks',
+        pickForYou: 'Picked for you',
         resultCount: '{count} plugins',
         starsTitle: 'GitHub stars',
         downloadsTotalTitle: 'npm downloads (all time)',
@@ -45,7 +83,7 @@ window.__ModuleLoader__.load({
         refreshing: 'Refreshing suggestions…',
         loadMore: 'Load more',
         retry: 'Retry',
-        get: 'Get',
+        get: 'Install',
         open: 'Open',
         updateAvailable: 'Update available',
         incompatible: 'Not compatible',
@@ -53,7 +91,6 @@ window.__ModuleLoader__.load({
         incompatibleReason: 'This plugin needs DSH {version}.',
         noDescription: 'No description.',
         back: 'Back',
-        by: 'by {author}',
         homepage: 'Homepage',
         sourceCode: 'Source code',
         version: 'Version',
@@ -80,19 +117,35 @@ window.__ModuleLoader__.load({
         forYouEmpty: 'There are no new suggestions right now.',
         whatItDoes: 'What it does',
         whyForYou: 'Why for you',
-        showAnother: 'Show another',
         resultEmpty: 'No plugins match those filters.',
         details: 'Details',
-        forYouNotice: 'Note',
-        provided: 'Built in',
+        installDialogTitle: 'Install plugin',
+        installDialogNote: 'Installing runs third-party code in your DSH profile. Only install plugins you trust.',
+        installDialogSource: 'Install source',
+        installDialogAction: 'Install',
+        installDialogCancel: 'Cancel',
+        installDialogInstalling: 'Installing…',
+        installDialogBusy: 'This may take a moment while pnpm runs.',
+        installDialogDone: 'Installed',
+        installDialogDoneRestart: 'Installed. Restart DSH to finish loading it.',
+        installDialogDoneNote: 'The plugin is now installed in your profile.',
+        installDialogFailed: 'Could not install this plugin.',
+        installDialogClose: 'Close',
+        installDialogRetry: 'Try again',
+        installDialogCancelRun: 'Cancel install',
+        installDialogCancelling: 'Cancelling…',
+        installDialogScripts: 'Install scripts were blocked:',
+        installDialogAllowScripts: 'Allow scripts and retry',
+        installDialogNoManager: 'The plugin manager is unavailable.',
       },
       zh: {
         title: '商店',
-        tabAll: '全部插件',
-        tabForYou: '为你推荐',
+        panelLabel: '插件商店',
+        pageTitle: '插件商店',
+        pageSubtitle: '预览并安装适用于你的 DSH 工作区的插件。',
         tabToday: '今天',
-        tabGames: '游戏',
-        tabApps: '应用',
+        tabTop: '排行',
+        tabLibrary: '插件库',
         tabSearch: '搜索',
         searchLabel: '搜索全部插件',
         searchPlaceholder: '按名称、用途或作者搜索…',
@@ -103,9 +156,27 @@ window.__ModuleLoader__.load({
         sortBestMatch: '最佳匹配',
         sortNewest: '最新',
         indexLabel: '索引',
-        featured: '精选',
-        screenshots: '截图',
+        hideUnavailable: '隐藏不可用',
+        hiddenUnavailable: '已隐藏 {count} 个不可用插件',
+        hiddenUnavailableHint: '隐藏无法在当前 DSH 版本安装的插件。',
+        allHidden: '匹配的插件均不可用。关闭“隐藏不可用”即可查看。',
+        sidebarGuideDescription: '无需离开对话，即可浏览、预览并安装插件。',
         preview: '预览',
+        previewOne: '1 张预览',
+        previews: '{count} 张预览',
+        fullDescription: '完整介绍',
+        readmeFromGithub: 'README 来自 GitHub',
+        detailTitle: '插件介绍',
+        detailLoading: '正在加载完整介绍…',
+        copy: '复制',
+        copied: '已复制',
+        codeBlockTitle: '代码',
+        codeBlockWrap: '自动换行',
+        codeBlockUnwrap: '取消换行',
+        detailFootnotes: '脚注',
+        topCaption: '按所选索引排序。',
+        showMorePicks: '显示更多推荐',
+        pickForYou: '为你精选',
         resultCount: '{count} 个插件',
         starsTitle: 'GitHub 星标',
         downloadsTotalTitle: 'npm 累计下载量',
@@ -115,7 +186,7 @@ window.__ModuleLoader__.load({
         refreshing: '正在刷新推荐…',
         loadMore: '加载更多',
         retry: '重试',
-        get: '获取',
+        get: '安装',
         open: '打开',
         updateAvailable: '有可用更新',
         incompatible: '不兼容',
@@ -123,7 +194,6 @@ window.__ModuleLoader__.load({
         incompatibleReason: '此插件需要 DSH {version}。',
         noDescription: '暂无描述。',
         back: '返回',
-        by: '作者：{author}',
         homepage: '主页',
         sourceCode: '源代码',
         version: '版本',
@@ -150,11 +220,26 @@ window.__ModuleLoader__.load({
         forYouEmpty: '暂时没有新的推荐。',
         whatItDoes: '它能做什么',
         whyForYou: '推荐理由',
-        showAnother: '换一个',
         resultEmpty: '没有符合筛选条件的插件。',
         details: '详情',
-        forYouNotice: '提示',
-        provided: '内置',
+        installDialogTitle: '安装插件',
+        installDialogNote: '安装会运行第三方代码，并写入你的 DSH 配置。请只安装你信任的插件。',
+        installDialogSource: '安装来源',
+        installDialogAction: '安装',
+        installDialogCancel: '取消',
+        installDialogInstalling: '正在安装…',
+        installDialogBusy: 'pnpm 运行期间可能需要一些时间。',
+        installDialogDone: '安装完成',
+        installDialogDoneRestart: '安装完成。重启 DSH 后生效。',
+        installDialogDoneNote: '插件已安装到你的配置中。',
+        installDialogFailed: '无法安装此插件。',
+        installDialogClose: '关闭',
+        installDialogRetry: '重试',
+        installDialogCancelRun: '取消安装',
+        installDialogCancelling: '正在取消…',
+        installDialogScripts: '以下安装脚本被拦截：',
+        installDialogAllowScripts: '允许脚本并重试',
+        installDialogNoManager: '插件管理器不可用。',
       },
     };
 
@@ -249,8 +334,136 @@ window.__ModuleLoader__.load({
       return typeof text.en === 'string' ? text.en : '';
     }
 
+    function packageParts(name) {
+      const full = typeof name === 'string' ? name.trim() : '';
+      if (full.startsWith('@')) {
+        const slash = full.indexOf('/');
+        if (slash > 1 && slash < full.length - 1) {
+          return { full, scope: full.slice(0, slash), base: full.slice(slash + 1) };
+        }
+      }
+      return { full, scope: '', base: full };
+    }
+
+    function titleScopeCandidates(entry, parts) {
+      const candidates = new Set();
+      if (typeof parts?.scope === 'string' && parts.scope !== '') {
+        candidates.add(parts.scope.replace(/^@/u, '').toLowerCase());
+      }
+      const author = entry?.author;
+      if (typeof author === 'string' && author.trim() !== '') {
+        candidates.add(author.trim().replace(/^@/u, '').toLowerCase());
+      } else if (author !== null && typeof author === 'object') {
+        for (const key of ['name', 'login']) {
+          if (typeof author[key] === 'string' && author[key].trim() !== '') {
+            candidates.add(author[key].trim().replace(/^@/u, '').toLowerCase());
+          }
+        }
+      }
+      const repository = httpUrl(entry?.repository?.url);
+      if (repository !== '') {
+        try {
+          const owner = new URL(repository).pathname.split('/').filter(Boolean)[0];
+          if (typeof owner === 'string' && owner !== '') candidates.add(owner.toLowerCase());
+        } catch {
+          // A malformed repository link simply contributes no prefix candidate.
+        }
+      }
+      return candidates;
+    }
+
+    function stripTitleScope(value, entry, parts) {
+      const text = String(value ?? '').trim();
+      if (text === '') return '';
+      const slash = text.indexOf('/');
+      if (slash <= 0 || slash >= text.length - 1) return text;
+      const prefix = text.slice(0, slash);
+      const suffix = text.slice(slash + 1).trim();
+      if (suffix === '') return text;
+      if (prefix.startsWith('@')) return suffix;
+      if (titleScopeCandidates(entry, parts).has(prefix.toLowerCase())) return suffix;
+      return text;
+    }
+
     function displayTitle(entry, ctx) {
-      return localizeText(ctx, entry?.title) || entry?.name || '';
+      const parts = packageParts(entry?.name);
+      const raw = localizeText(ctx, entry?.title);
+      if (raw !== '') {
+        const rawParts = packageParts(raw);
+        if (rawParts.full === parts.full && parts.base !== '') return parts.base;
+        const stripped = stripTitleScope(raw, entry, parts);
+        return stripped !== '' ? stripped : (parts.base || raw);
+      }
+      return parts.base || parts.full || '';
+    }
+
+    function httpUrl(value) {
+      if (typeof value !== 'string') return '';
+      const cleaned = value.trim().replace(/^git\+/iu, '');
+      return /^https?:\/\//iu.test(cleaned) ? cleaned : '';
+    }
+
+    function linkHost(value) {
+      try {
+        return new URL(value).hostname.replace(/^www\./iu, '');
+      } catch {
+        return '';
+      }
+    }
+
+    const CATEGORY_TONE_RULES = [
+      { pattern: /theme|skin|appearance|style|wallpaper|visual|look|主题|皮肤|外观|壁纸|样式/iu, a: '#ff5fa2', b: '#8b5cf6' },
+      { pattern: /model|agent|llm|\bai\b|模型|智能体/iu, a: '#4e7cff', b: '#6366f1' },
+      { pattern: /memory|knowledge|context|research|learn|记忆|知识|上下文/iu, a: '#7c5cff', b: '#b06bff' },
+      { pattern: /file|data|storage|archive|backup|文件|数据|存储/iu, a: '#0ea5a4', b: '#22c55e' },
+      { pattern: /office|document|spreadsheet|slide|pdf|note|办公|文档|表格|笔记/iu, a: '#12b76a', b: '#84cc16' },
+      { pattern: /dev|code|workflow|terminal|build|git|开发|工作流|终端|代码/iu, a: '#f97316', b: '#f59e0b' },
+      { pattern: /web|search|browser|network|http|联网|搜索|网络/iu, a: '#06b6d4', b: '#3b82f6' },
+      { pattern: /media|creation|image|video|audio|art|design|music|媒体|创作|图像|视频|音频|设计/iu, a: '#fb7185', b: '#f43f5e' },
+      { pattern: /fun|life|game|play|pet|entertain|娱乐|生活|游戏|宠物/iu, a: '#f59e0b', b: '#eab308' },
+      { pattern: /workbench|desktop|\bui\b|layout|window|widget|panel|工作台|桌面|界面|布局|组件/iu, a: '#3b82f6', b: '#8b5cf6' },
+      { pattern: /security|privacy|auth|secret|permission|安全|隐私|权限/iu, a: '#ef4444', b: '#f97316' },
+      { pattern: /money|finance|billing|cost|price|market|财务|计费|价格/iu, a: '#eab308', b: '#f97316' },
+      { pattern: /message|alert|notification|chat|mail|connector|消息|通知|聊天|邮件/iu, a: '#38bdf8', b: '#6366f1' },
+    ];
+    const FALLBACK_TONES = [
+      ['#4e7cff', '#8b5cf6'],
+      ['#0ea5a4', '#22d3ee'],
+      ['#f472b6', '#a855f7'],
+      ['#f59e0b', '#fb7185'],
+      ['#22c55e', '#14b8a6'],
+      ['#818cf8', '#e879f9'],
+    ];
+
+    function categoryTone(entry) {
+      const text = `${entry?.category ?? ''} ${entry?.categoryTitle ?? ''}`.trim();
+      if (text !== '') {
+        for (const rule of CATEGORY_TONE_RULES) {
+          if (rule.pattern.test(text)) return { a: rule.a, b: rule.b };
+        }
+        let hash = 0;
+        for (const character of text) hash = (hash * 33 + character.codePointAt(0)) >>> 0;
+        const pair = FALLBACK_TONES[hash % FALLBACK_TONES.length];
+        return { a: pair[0], b: pair[1] };
+      }
+      return { a: '#4e7cff', b: '#8b5cf6' };
+    }
+
+    function toneStyle(tone) {
+      return { '--dsh-store-tone-a': tone.a, '--dsh-store-tone-b': tone.b };
+    }
+
+    function hexToRgb(value) {
+      const match = /^#([0-9a-f]{6})$/iu.exec(String(value));
+      if (!match) return [0.3, 0.45, 0.9];
+      const n = Number.parseInt(match[1], 16);
+      return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+    }
+
+    function mixHex(a, b, amount) {
+      const x = hexToRgb(a);
+      const y = hexToRgb(b);
+      return '#' + x.map((channel, index) => Math.round((channel + (y[index] - channel) * amount) * 255).toString(16).padStart(2, '0')).join('');
     }
 
     function displayDescription(entry, ctx) {
@@ -310,6 +523,18 @@ window.__ModuleLoader__.load({
           update: primary.update,
         },
       };
+    }
+
+    function isEntryAvailable(entry) {
+      if (entry === null || typeof entry !== 'object') return false;
+      const status = entry.installation?.status;
+      if (status === 'installed' || status === 'update-available' || status === 'provided') return true;
+      if (status === 'unavailable' || status === 'incompatible') return false;
+      const version = entry.primaryVersion;
+      if (version === null || version === undefined) return false;
+      const compatibility = version.compatibility;
+      const compatible = compatibility?.compatible === true || compatibility?.exempted === true;
+      return compatible && typeof version.install?.spec === 'string';
     }
 
     function addClick(feedback, entry, title) {
@@ -388,26 +613,8 @@ window.__ModuleLoader__.load({
     }
 
     function libraryQueryText(mode, searchText) {
-      if (mode === 'games') return 'game';
       if (mode === 'search') return searchText;
       return '';
-    }
-
-    const ACCENT_PALETTES = [
-      ['#4e7cff', '#8b5cf6'],
-      ['#12a594', '#22d3ee'],
-      ['#f472b6', '#a855f7'],
-      ['#f59e0b', '#fb7185'],
-      ['#22c55e', '#14b8a6'],
-      ['#818cf8', '#e879f9'],
-    ];
-
-    function accentFor(name) {
-      let hash = 0;
-      for (const character of String(name ?? '')) {
-        hash = (hash * 31 + character.codePointAt(0)) >>> 0;
-      }
-      return ACCENT_PALETTES[hash % ACCENT_PALETTES.length];
     }
 
     function formatCount(value, language) {
@@ -431,6 +638,7 @@ window.__ModuleLoader__.load({
       if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/iu.test(destination)) {
         return /^https?:\/\//iu.test(destination) ? destination : undefined;
       }
+      if (typeof documentId !== 'string' || documentId === '') return undefined;
       try {
         const route = `api/plugin-market/detail-file?document=${encodeURIComponent(String(documentId))}&path=${encodeURIComponent(destination)}`;
         return new URL(route, document.baseURI).href;
@@ -471,6 +679,682 @@ window.__ModuleLoader__.load({
       const byAlt = images.find(image => /screen|shot|preview|demo|interface|dashboard/iu.test(image.alt));
       if (byAlt !== undefined) return byAlt;
       return images.find(image => !/(?:logo|icon|banner|wordmark)/iu.test(`${image.alt} ${image.src}`)) ?? images[0];
+    }
+
+    const ENTRY_DATA_CONCURRENCY = 3;
+    const entryDataCache = new Map();
+    const entryDataQueue = [];
+    let entryDataActive = 0;
+
+    function entryDataKey(sourceUrl, name, version, language, fallback, repository, homepage) {
+      return `${sourceUrl}\u0000${name}\u0000${version}\u0000${language}\u0000${fallback ? '1' : '0'}\u0000${repository}\u0000${homepage}`;
+    }
+
+    function pumpEntryDataQueue() {
+      while (entryDataActive < ENTRY_DATA_CONCURRENCY && entryDataQueue.length > 0) {
+        const job = entryDataQueue.shift();
+        entryDataActive += 1;
+        job.task()
+          .then(job.resolve, job.reject)
+          .finally(() => {
+            entryDataActive -= 1;
+            pumpEntryDataQueue();
+          });
+      }
+    }
+
+    function enqueueEntryData(task) {
+      return new Promise((resolve, reject) => {
+        entryDataQueue.push({ task, resolve, reject });
+        pumpEntryDataQueue();
+      });
+    }
+
+    async function fetchLinkedReadme(repository, homepage, language) {
+      if (repository === '' && homepage === '') return null;
+      try {
+        const response = await fetch(apiPath(README_PATH), {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ repository, homepage, language }),
+        });
+        let payload = null;
+        try {
+          payload = await response.json();
+        } catch {
+          payload = null;
+        }
+        if (!response.ok || payload === null || payload.ok !== true) return null;
+        if (typeof payload.markdown !== 'string' || payload.markdown.trim() === '') return null;
+        return { markdown: payload.markdown, source: typeof payload.source === 'string' ? payload.source : 'linked' };
+      } catch {
+        return null;
+      }
+    }
+
+    function ensureEntryData({ sourceUrl, name, version, language, ctx, repository = '', homepage = '', fallback = false }) {
+      const key = entryDataKey(sourceUrl, name, version, language, fallback, repository, homepage);
+      const cached = entryDataCache.get(key);
+      if (cached !== undefined) return cached;
+      const promise = enqueueEntryData(async () => {
+        const market = ctx.remote?.pluginMarket;
+        let status = 'error';
+        let markdown = '';
+        let documentId;
+        let linked = null;
+        if (fallback && (repository !== '' || homepage !== '')) {
+          linked = await fetchLinkedReadme(repository, homepage, language);
+          if (linked !== null && linked.markdown.trim().length >= 400) {
+            return {
+              status: 'found',
+              markdown: linked.markdown,
+              document: undefined,
+              images: extractGallery(linked.markdown, undefined),
+              source: linked.source,
+            };
+          }
+        }
+        if (typeof market?.readEntryDetail === 'function') {
+          try {
+            const answer = await market.readEntryDetail(sourceUrl, name, version, language);
+            if (!answer?.ok) status = 'error';
+            else if (answer.value?.status !== 'found') status = 'none';
+            else {
+              markdown = typeof answer.value.markdown === 'string' ? answer.value.markdown : '';
+              documentId = answer.value.document;
+              status = 'found';
+            }
+          } catch {
+            status = 'error';
+          }
+        }
+        if (linked !== null && (status !== 'found' || markdown.trim().length < linked.markdown.trim().length)) {
+          return {
+            status: 'found',
+            markdown: linked.markdown,
+            document: undefined,
+            images: extractGallery(linked.markdown, undefined),
+            source: linked.source,
+          };
+        }
+        if (status === 'found' && markdown.trim() !== '') {
+          return {
+            status: 'found',
+            markdown,
+            document: documentId,
+            images: extractGallery(markdown, documentId),
+            source: 'detail',
+          };
+        }
+        return { status: status === 'found' ? 'none' : status };
+      });
+      entryDataCache.set(key, promise);
+      if (entryDataCache.size > 120) {
+        const oldest = entryDataCache.keys().next().value;
+        if (oldest !== undefined) entryDataCache.delete(oldest);
+      }
+      return promise;
+    }
+
+    function useEntryData(entry, sourceUrl, ctx, enabled, options = {}) {
+      const language = languageOf(ctx);
+      const version = entry?.primaryVersion?.version;
+      const ready = typeof sourceUrl === 'string' && sourceUrl !== '' && typeof version === 'string';
+      const fallback = options.fallback === true;
+      const repository = typeof entry?.repository === 'string'
+        ? entry.repository.trim()
+        : typeof entry?.repository?.url === 'string' ? entry.repository.url.trim() : '';
+      const homepage = typeof entry?.homepage === 'string' ? entry.homepage.trim() : '';
+      const key = ready ? entryDataKey(sourceUrl, entry.name, version, language, fallback, repository, homepage) : '';
+      const [state, setState] = useState({ status: 'idle' });
+      useEffect(() => {
+        if (!enabled || !ready) {
+          setState({ status: 'idle' });
+          return undefined;
+        }
+        let cancelled = false;
+        setState({ status: 'loading' });
+        const promise = ensureEntryData({
+          sourceUrl,
+          name: entry.name,
+          version,
+          language,
+          ctx,
+          repository,
+          homepage,
+          fallback,
+        });
+        promise.then(result => {
+          if (!cancelled) setState(result);
+        });
+        return () => { cancelled = true; };
+      }, [enabled, ready, key, language, ctx, entry.name, sourceUrl, version, fallback, repository, homepage]);
+      return state;
+    }
+
+    function useInView() {
+      const ref = useRef(null);
+      const [inView, setInView] = useState(false);
+      useEffect(() => {
+        if (inView) return undefined;
+        const node = ref.current;
+        if (node === null || node === undefined) return undefined;
+        if (typeof IntersectionObserver !== 'function') {
+          setInView(true);
+          return undefined;
+        }
+        const observer = new IntersectionObserver(entries => {
+          if (entries.some(entry => entry.isIntersecting)) {
+            setInView(true);
+            observer.disconnect();
+          }
+        }, { rootMargin: '240px 0px' });
+        observer.observe(node);
+        return () => observer.disconnect();
+      }, [inView]);
+      return [ref, inView];
+    }
+
+    function decodeHtmlEntities(value) {
+      return String(value ?? '').replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/giu, (whole, entity) => {
+        const key = entity.toLowerCase();
+        if (key === 'amp') return '&';
+        if (key === 'lt') return '<';
+        if (key === 'gt') return '>';
+        if (key === 'quot') return '"';
+        if (key === 'apos') return "'";
+        if (key === 'nbsp') return '\u00a0';
+        if (key.startsWith('#x')) {
+          const code = Number.parseInt(key.slice(2), 16);
+          return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+        }
+        if (key.startsWith('#')) {
+          const code = Number.parseInt(key.slice(1), 10);
+          return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+        }
+        return whole;
+      });
+    }
+
+    function cleanMarkdownDestination(value) {
+      let result = String(value ?? '').trim();
+      if (result.startsWith('<') && result.endsWith('>')) result = result.slice(1, -1).trim();
+      return decodeHtmlEntities(result);
+    }
+
+    function markdownSafeHref(raw) {
+      const value = cleanMarkdownDestination(raw);
+      if (!/^(?:https?:|mailto:)/iu.test(value)) return undefined;
+      try {
+        const parsed = new URL(value);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:') return parsed.href;
+      } catch {
+        // Invalid URLs render as plain text.
+      }
+      return undefined;
+    }
+
+    function htmlAttributes(source) {
+      const attrs = {};
+      const pattern = /([A-Za-z_:][-A-Za-z0-9_:.]*)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu;
+      let match;
+      while ((match = pattern.exec(String(source ?? ''))) !== null) {
+        const name = match[1].toLowerCase();
+        attrs[name] = match[2] ?? match[3] ?? match[4] ?? '';
+      }
+      return attrs;
+    }
+
+    function htmlDimension(attrs, name, maximum) {
+      if (attrs[name] === undefined) return undefined;
+      const value = Number.parseInt(String(attrs[name]), 10);
+      return Number.isFinite(value) && value > 0 ? Math.min(value, maximum) : undefined;
+    }
+
+    function isBadgeImage(src, alt) {
+      return /(?:shields\.io|badgen\.net|badge\.fury\.io|codecov\.io|coveralls\.io|travis-ci|circleci\.com|david-dm\.org|nodei\.co|snyk\.io|dshfind\.com\/api\/badge|github\.com\/[^)\s]*\/badge)/iu.test(src)
+        || (typeof alt === 'string' && alt.length > 0 && alt.length <= 40 && /badge|license|build status|coverage|npm version/iu.test(alt));
+    }
+
+    function renderMarkdownImage({ documentId, src, alt = '', title, width, height, href, key }) {
+      const resolved = detailImageUrl(documentId, cleanMarkdownDestination(src));
+      const alternate = decodeHtmlEntities(alt);
+      const hrefSafe = href === undefined ? undefined : markdownSafeHref(href);
+      if (resolved === undefined || resolved === '') {
+        if (alternate === '') return null;
+        return hrefSafe === undefined
+          ? alternate
+          : h('a', { key, className: 'dsh-store-mdLink', href: hrefSafe, target: '_blank', rel: 'noreferrer noopener' }, alternate);
+      }
+      const badge = isBadgeImage(resolved, alternate);
+      const small = badge
+        || (width !== undefined && width <= 220)
+        || (height !== undefined && height <= 120);
+      const image = h('img', {
+        className: badge ? 'dsh-store-mdBadge' : small ? 'dsh-store-mdInlineImg' : 'dsh-store-mdImg',
+        src: resolved,
+        alt: alternate,
+        title: title === undefined ? undefined : decodeHtmlEntities(title),
+        loading: 'lazy',
+        decoding: 'async',
+        referrerPolicy: 'no-referrer',
+        ...(width !== undefined ? { width } : {}),
+        ...(height !== undefined ? { height } : {}),
+        onError: event => {
+          const node = event.currentTarget;
+          if (node !== null && node !== undefined && node.style !== undefined) node.style.display = 'none';
+        },
+      });
+      if (hrefSafe === undefined) {
+        return small ? image : h(Fragment, { key }, image);
+      }
+      return h('a', {
+        key,
+        className: `dsh-store-mdImageLink${badge ? ' is-badge' : ''}`,
+        href: hrefSafe,
+        target: '_blank',
+        rel: 'noreferrer noopener',
+      }, image);
+    }
+
+    function renderMarkdownInline(value, keyPrefix, options = {}) {
+      let remaining = String(value ?? '').replace(/<!--[\s\S]*?-->/gu, '');
+      const nodes = [];
+      let index = 0;
+      let guard = 0;
+      const tokenPatterns = [
+        { type: 'code', regex: /`([^`\n]+)`/u },
+        { type: 'linkedImage', regex: /\[!\[([^\]]*)\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/u },
+        { type: 'htmlAnchor', regex: /<a\b([^>]*)>([\s\S]*?)<\/a\s*>/iu },
+        { type: 'image', regex: /!\[([^\]]*)\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/u },
+        { type: 'link', regex: /\[([^\]]+)\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/u },
+        { type: 'autolink', regex: /<((?:https?:\/\/|mailto:)[^>\s]+)>/iu },
+        { type: 'htmlImage', regex: /<img\b([^>]*?)\/?>/iu },
+        { type: 'htmlBr', regex: /<br\s*\/?>/iu },
+        { type: 'htmlTag', regex: /<\/?[A-Za-z][^>]*>/u },
+        { type: 'strong', regex: /\*\*([^*]+)\*\*/u },
+        { type: 'strong', regex: /__([^_]+)__/u },
+        { type: 'del', regex: /~~([^~]+)~~/u },
+        { type: 'em', regex: /\*([^*\n]+)\*/u },
+      ];
+      while (remaining !== '' && guard < 4000) {
+        guard += 1;
+        let best = null;
+        for (const pattern of tokenPatterns) {
+          const match = pattern.regex.exec(remaining);
+          if (match === null) continue;
+          if (best === null || match.index < best.match.index) best = { type: pattern.type, match };
+        }
+        if (best === null) {
+          nodes.push(decodeHtmlEntities(remaining));
+          break;
+        }
+        const { match, type } = best;
+        if (match.index > 0) nodes.push(decodeHtmlEntities(remaining.slice(0, match.index)));
+        const key = `${keyPrefix}-${index}`;
+        index += 1;
+        if (type === 'code') {
+          nodes.push(h('code', { key, className: 'dsh-store-mdCode' }, match[1]));
+        } else if (type === 'linkedImage') {
+          nodes.push(renderMarkdownImage({
+            documentId: options.documentId,
+            src: match[2],
+            alt: match[1],
+            href: match[3],
+            key,
+          }));
+        } else if (type === 'image') {
+          nodes.push(renderMarkdownImage({
+            documentId: options.documentId,
+            src: match[2],
+            alt: match[1],
+            key,
+          }));
+        } else if (type === 'link') {
+          const label = renderMarkdownInline(match[1], `${key}-label`, options);
+          const href = markdownSafeHref(match[2]);
+          nodes.push(href === undefined
+            ? h(Fragment, { key }, label)
+            : h('a', { key, className: 'dsh-store-mdLink', href, target: '_blank', rel: 'noreferrer noopener' }, label));
+        } else if (type === 'htmlAnchor') {
+          const attrs = htmlAttributes(match[1]);
+          const label = renderMarkdownInline(match[2], `${key}-anchor`, options);
+          const href = markdownSafeHref(attrs.href ?? '');
+          nodes.push(href === undefined
+            ? h(Fragment, { key }, label)
+            : h('a', { key, className: 'dsh-store-mdLink', href, target: '_blank', rel: 'noreferrer noopener' }, label));
+        } else if (type === 'autolink') {
+          const href = markdownSafeHref(match[1]);
+          nodes.push(href === undefined
+            ? decodeHtmlEntities(match[0])
+            : h('a', { key, className: 'dsh-store-mdLink', href, target: '_blank', rel: 'noreferrer noopener' }, decodeHtmlEntities(match[1])));
+        } else if (type === 'htmlImage') {
+          const attrs = htmlAttributes(match[1]);
+          if (attrs.src !== undefined) {
+            nodes.push(renderMarkdownImage({
+              documentId: options.documentId,
+              src: attrs.src,
+              alt: attrs.alt ?? '',
+              title: attrs.title,
+              width: htmlDimension(attrs, 'width', 600),
+              height: htmlDimension(attrs, 'height', 600),
+              key,
+            }));
+          }
+        } else if (type === 'htmlBr') {
+          nodes.push(h('br', { key }));
+        } else if (type === 'htmlTag') {
+          // Raw HTML beyond images and links is stripped; its text content stays.
+        } else if (type === 'strong') {
+          nodes.push(h('strong', { key }, renderMarkdownInline(match[1], `${key}-strong`, options)));
+        } else if (type === 'del') {
+          nodes.push(h('del', { key }, renderMarkdownInline(match[1], `${key}-del`, options)));
+        } else {
+          nodes.push(h('em', { key }, renderMarkdownInline(match[1], `${key}-em`, options)));
+        }
+        remaining = remaining.slice(match.index + match[0].length);
+      }
+      return nodes;
+    }
+
+    function markdownBlockStart(line) {
+      const trimmed = line.trim();
+      return trimmed === ''
+        || /^(```|~~~)/u.test(trimmed)
+        || /^#{1,6}\s+/u.test(trimmed)
+        || /^(?:-{3,}|\*{3,}|_{3,})$/u.test(trimmed)
+        || /^[-*+]\s+/u.test(trimmed)
+        || /^\d+[.)]\s+/u.test(trimmed)
+        || /^>\s?/u.test(trimmed)
+        || /^<details\b/iu.test(trimmed)
+        || /^\s*\|/u.test(trimmed);
+    }
+
+    function splitTableRow(line) {
+      let row = String(line ?? '').trim();
+      if (row.startsWith('|')) row = row.slice(1);
+      if (row.endsWith('|')) row = row.slice(0, -1);
+      const cells = [];
+      let current = '';
+      let brackets = 0;
+      let parens = 0;
+      let inCode = false;
+      for (let index = 0; index < row.length; index += 1) {
+        const character = row[index];
+        if (character === '\\' && index + 1 < row.length) {
+          current += character + row[index + 1];
+          index += 1;
+          continue;
+        }
+        if (character === '`') inCode = !inCode;
+        if (!inCode) {
+          if (character === '[') brackets += 1;
+          else if (character === ']' && brackets > 0) brackets -= 1;
+          else if (character === '(') parens += 1;
+          else if (character === ')' && parens > 0) parens -= 1;
+        }
+        if (character === '|' && !inCode && brackets === 0 && parens === 0) {
+          cells.push(current.trim());
+          current = '';
+          continue;
+        }
+        current += character;
+      }
+      cells.push(current.trim());
+      return cells;
+    }
+
+    function parseTableSeparator(line) {
+      if (typeof line !== 'string' || !line.includes('-') || !line.includes('|')) return null;
+      const cells = splitTableRow(line);
+      if (cells.length === 0) return null;
+      const alignments = [];
+      for (const cell of cells) {
+        const match = /^(:?)-{3,}(:?)$/u.exec(cell.trim());
+        if (match === null) return null;
+        alignments.push(match[1] === ':' && match[2] === ':' ? 'center' : match[2] === ':' ? 'right' : 'left');
+      }
+      return alignments;
+    }
+
+    function tableAlignStyle(align) {
+      if (align === 'center') return { textAlign: 'center' };
+      if (align === 'right') return { textAlign: 'right' };
+      return undefined;
+    }
+
+    function renderMarkdown(markdown, keyPrefix = 'md', options = {}) {
+      let source = String(markdown ?? '').replace(/\r\n?/gu, '\n');
+      source = source.replace(/^---\n[\s\S]*?\n---\n/u, '');
+      const lines = source.split('\n');
+      const nodes = [];
+      let blockIndex = 0;
+      let i = 0;
+      const nextKey = () => `${keyPrefix}-${blockIndex++}`;
+
+      while (i < lines.length) {
+        const line = lines[i];
+        const trimmed = line.trim();
+        if (trimmed === '') {
+          i += 1;
+          continue;
+        }
+
+        if (/^<details\b/iu.test(trimmed)) {
+          const openMatch = /^<details\b([^>]*)>([\s\S]*)$/iu.exec(trimmed);
+          if (openMatch !== null) {
+            const attrs = htmlAttributes(openMatch[1]);
+            const chunks = [];
+            let closed = false;
+            let consumeTo = i;
+            const sameLineClose = /<\/details>/iu.exec(openMatch[2]);
+            if (sameLineClose !== null) {
+              chunks.push(openMatch[2].slice(0, sameLineClose.index));
+              consumeTo = i;
+              closed = true;
+            } else {
+              chunks.push(openMatch[2]);
+              for (let j = i + 1; j < lines.length; j += 1) {
+                const closeMatch = /<\/details>/iu.exec(lines[j]);
+                if (closeMatch !== null) {
+                  chunks.push(lines[j].slice(0, closeMatch.index));
+                  consumeTo = j;
+                  closed = true;
+                  break;
+                }
+                chunks.push(lines[j]);
+              }
+            }
+            if (closed) {
+              const body = chunks.join('\n');
+              const summaryMatch = /<summary\b[^>]*>([\s\S]*?)<\/summary>/iu.exec(body);
+              const summary = summaryMatch === null
+                ? null
+                : renderMarkdownInline(summaryMatch[1].trim(), `${keyPrefix}-summary`, options);
+              const rest = summaryMatch === null ? body : body.replace(summaryMatch[0], '');
+              nodes.push(h('details', {
+                key: nextKey(),
+                className: 'dsh-store-mdDetails',
+                open: Object.prototype.hasOwnProperty.call(attrs, 'open'),
+              },
+                summary === null ? null : h('summary', { className: 'dsh-store-mdSummary' }, summary),
+                h('div', { className: 'dsh-store-mdDetailsBody' }, renderMarkdown(rest, `${keyPrefix}-details`, options))));
+              i = consumeTo + 1;
+              continue;
+            }
+          }
+        }
+
+        const fence = /^\s*(```|~~~)\s*([\w+-]*)\s*$/u.exec(line);
+        if (fence !== null) {
+          const marker = fence[1];
+          const body = [];
+          i += 1;
+          while (i < lines.length && lines[i].trim() !== marker) {
+            body.push(lines[i]);
+            i += 1;
+          }
+          if (i < lines.length) i += 1;
+          nodes.push(h('pre', { key: nextKey(), className: 'dsh-store-mdPre' },
+            h('code', null, body.join('\n'))));
+          continue;
+        }
+
+        const heading = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/u.exec(line);
+        if (heading !== null) {
+          const level = heading[1].length;
+          const tag = level <= 2 ? 'h3' : level <= 4 ? 'h4' : 'h5';
+          nodes.push(h(tag, { key: nextKey(), className: `dsh-store-mdHeading dsh-store-mdH${level}` },
+            renderMarkdownInline(heading[2], `${keyPrefix}-h`, options)));
+          i += 1;
+          continue;
+        }
+
+        if (/^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/u.test(line)) {
+          nodes.push(h('hr', { key: nextKey(), className: 'dsh-store-mdRule' }));
+          i += 1;
+          continue;
+        }
+
+        if (line.includes('|') && i + 1 < lines.length) {
+          const alignments = parseTableSeparator(lines[i + 1]);
+          if (alignments !== null) {
+            const headerCells = splitTableRow(line);
+            const bodyRows = [];
+            i += 2;
+            while (i < lines.length && lines[i].trim() !== '' && lines[i].includes('|')) {
+              bodyRows.push(splitTableRow(lines[i]));
+              i += 1;
+            }
+            if (headerCells.length > 0) {
+              const columnCount = Math.max(headerCells.length, ...bodyRows.map(row => row.length));
+              const paddedHeader = Array.from({ length: columnCount }, (_, column) => headerCells[column] ?? '');
+              const paddedAlignments = Array.from({ length: columnCount }, (_, column) => alignments[column] ?? 'left');
+              nodes.push(h('div', { key: nextKey(), className: 'dsh-store-mdTableWrap' },
+                h('table', { className: 'dsh-store-mdTable' },
+                  h('thead', null,
+                    h('tr', null, paddedHeader.map((cell, column) => h('th', {
+                      key: `${keyPrefix}-th-${blockIndex}-${column}`,
+                      scope: 'col',
+                      style: tableAlignStyle(paddedAlignments[column]),
+                    }, renderMarkdownInline(cell, `${keyPrefix}-th-${column}`, options))))),
+                  bodyRows.length === 0
+                    ? null
+                    : h('tbody', null, bodyRows.map((row, rowIndex) => h('tr', { key: `${keyPrefix}-tr-${rowIndex}` },
+                      Array.from({ length: columnCount }, (_, column) => h('td', {
+                        key: `${keyPrefix}-td-${rowIndex}-${column}`,
+                        style: tableAlignStyle(paddedAlignments[column]),
+                      }, renderMarkdownInline(row[column] ?? '', `${keyPrefix}-td-${rowIndex}-${column}`, options)))))))));
+              continue;
+            }
+          }
+        }
+
+        if (/^\s*>\s?/u.test(line)) {
+          const quoted = [];
+          while (i < lines.length && /^\s*>\s?/u.test(lines[i])) {
+            quoted.push(lines[i].replace(/^\s*>\s?/u, ''));
+            i += 1;
+          }
+          nodes.push(h('blockquote', { key: nextKey(), className: 'dsh-store-mdQuote' },
+            renderMarkdown(quoted.join('\n'), `${keyPrefix}-quote`, options)));
+          continue;
+        }
+
+        const firstUnordered = /^\s*[-*+]\s+(.+)$/u.exec(line);
+        const firstOrdered = /^\s*(\d+)[.)]\s+(.+)$/u.exec(line);
+        if (firstUnordered !== null || firstOrdered !== null) {
+          const ordered = firstUnordered === null;
+          const items = [];
+          let start = 1;
+          if (ordered) start = Number.parseInt(firstOrdered[1], 10);
+          while (i < lines.length) {
+            const match = ordered
+              ? /^\s*(\d+)[.)]\s+(.+)$/u.exec(lines[i])
+              : /^\s*[-*+]\s+(.+)$/u.exec(lines[i]);
+            if (match !== null) {
+              items.push(ordered ? match[2] : match[1]);
+              i += 1;
+              continue;
+            }
+            if (lines[i].trim() !== '' && !markdownBlockStart(lines[i]) && items.length > 0) {
+              items[items.length - 1] = `${items[items.length - 1]} ${lines[i].trim()}`;
+              i += 1;
+              continue;
+            }
+            break;
+          }
+          const listTag = ordered ? 'ol' : 'ul';
+          nodes.push(h(listTag, {
+            key: nextKey(),
+            className: 'dsh-store-mdList',
+            ...(ordered && start !== 1 ? { start } : {}),
+          }, items.map((item, itemIndex) => h('li', { key: `${keyPrefix}-li-${blockIndex}-${itemIndex}` },
+            renderMarkdownInline(item, `${keyPrefix}-li`, options)))));
+          continue;
+        }
+
+        const paragraph = [trimmed];
+        i += 1;
+        while (i < lines.length && lines[i].trim() !== '' && !markdownBlockStart(lines[i])) {
+          paragraph.push(lines[i].trim());
+          i += 1;
+        }
+        const inline = renderMarkdownInline(paragraph.join(' '), `${keyPrefix}-p`, options);
+        if (inline.length > 0) nodes.push(h('p', { key: nextKey(), className: 'dsh-store-mdP' }, inline));
+      }
+      return nodes;
+    }
+    class ReadmeBoundary extends React.Component {
+      constructor(props) {
+        super(props);
+        this.state = { failed: false };
+      }
+
+      static getDerivedStateFromError() {
+        return { failed: true };
+      }
+
+      componentDidCatch() {
+        // The fallback renderer below keeps the plugin's README readable.
+      }
+
+      render() {
+        return this.state.failed ? this.props.fallback : this.props.children;
+      }
+    }
+
+    function PrimitiveReadme({ markdown, documentId, t }) {
+      const labels = markdownPrimitives.useDetailDocumentLabels({
+        title: t('detailTitle'),
+        loading: t('detailLoading'),
+        retry: t('retry'),
+        copy: t('copy'),
+        copied: t('copied'),
+        codeBlock: t('codeBlockTitle'),
+        wrap: t('codeBlockWrap'),
+        unwrap: t('codeBlockUnwrap'),
+        footnotes: t('detailFootnotes'),
+      });
+      const images = useMemo(() => ({
+        resolve: value => {
+          if (typeof value !== 'string' || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/iu.test(value)) return undefined;
+          return detailImageUrl(documentId, value);
+        },
+      }), [documentId]);
+      const state = useMemo(() => markdownPrimitives.detailDocumentState({ status: 'ready', markdown }), [markdown]);
+      return h(markdownPrimitives.DetailDocument, { state, labels, images });
+    }
+
+    function CustomReadme({ markdown, documentId }) {
+      return h('div', { className: 'dsh-store-md' }, renderMarkdown(markdown, 'detail-readme', { documentId }));
+    }
+
+    function ReadmeDocument({ markdown, documentId, t }) {
+      const fallback = h(CustomReadme, { markdown, documentId });
+      if (markdownPrimitives === null) return fallback;
+      return h(ReadmeBoundary, { fallback }, h(PrimitiveReadme, { markdown, documentId, t }));
     }
 
     function clickAffinity(feedback) {
@@ -524,25 +1408,26 @@ window.__ModuleLoader__.load({
         h('path', { d: 'M6.2 7.4h7.6M6.2 10.5h5.2M6.2 13.6h3.4', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }));
     }
 
-    function GamesIcon() {
+    function TopIcon() {
       return h('svg', { width: 18, height: 18, viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': true, className: 'dsh-store-tabIcon' },
-        h('path', {
-          d: 'M7.1 6.4h5.8c1.6 0 2.9 1.1 3.3 2.6l.8 3.4c.3 1.2-.6 2.3-1.8 2.3-.7 0-1.3-.3-1.7-.9L12.3 13H7.7l-1.2 1.8c-.4.6-1 .9-1.7.9-1.2 0-2.1-1.1-1.8-2.3l.8-3.4c.4-1.5 1.7-2.6 3.3-2.6Z',
-          stroke: 'currentColor',
-          strokeWidth: 1.5,
-          strokeLinejoin: 'round',
-        }),
-        h('path', { d: 'M6.4 9.2v2.6M5.1 10.5h2.6', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }),
-        h('circle', { cx: 12.8, cy: 9.5, r: 0.95, fill: 'currentColor' }),
-        h('circle', { cx: 14.4, cy: 11.1, r: 0.95, fill: 'currentColor' }));
+        h('path', { d: 'M6.4 3.5h7.2v3.2a3.6 3.6 0 0 1-7.2 0V3.5Z', stroke: 'currentColor', strokeWidth: 1.5, strokeLinejoin: 'round' }),
+        h('path', { d: 'M6.4 5.2H4.3a.9.9 0 0 0-.9.9c0 1.7 1.2 2.7 2.9 2.9M13.6 5.2h2.1c.5 0 .9.4.9.9 0 1.7-1.2 2.7-2.9 2.9', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }),
+        h('path', { d: 'M10 10.3v3.2M7.6 16.5h4.8M8.6 13.5h2.8v3h-2.8z', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }));
     }
 
-    function AppsIcon() {
+    function LibraryIcon() {
       return h('svg', { width: 18, height: 18, viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': true, className: 'dsh-store-tabIcon' },
         h('rect', { x: 2.9, y: 2.9, width: 5.7, height: 5.7, rx: 1.8, stroke: 'currentColor', strokeWidth: 1.5 }),
         h('rect', { x: 11.4, y: 2.9, width: 5.7, height: 5.7, rx: 1.8, stroke: 'currentColor', strokeWidth: 1.5 }),
         h('rect', { x: 2.9, y: 11.4, width: 5.7, height: 5.7, rx: 1.8, stroke: 'currentColor', strokeWidth: 1.5 }),
         h('rect', { x: 11.4, y: 11.4, width: 5.7, height: 5.7, rx: 1.8, stroke: 'currentColor', strokeWidth: 1.5 }));
+    }
+
+    function StorePanelIcon({ size = 18 }) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': true },
+        h('path', { d: 'M6.2 6.6a3.8 3.8 0 0 1 7.6 0', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' }),
+        h('path', { d: 'M5.3 7.2h9.4l.7 6.3A2.1 2.1 0 0 1 13.3 16H6.7a2.1 2.1 0 0 1-2.1-2.5l.7-6.3Z', stroke: 'currentColor', strokeWidth: 1.6, strokeLinejoin: 'round' }),
+        h('path', { d: 'm11.7 9.3.55 1.35 1.35.55-1.35.55-.55 1.35-.55-1.35-1.35-.55 1.35-.55.55-1.35Z', fill: 'currentColor' }));
     }
 
     function BackIcon() {
@@ -554,7 +1439,7 @@ window.__ModuleLoader__.load({
       return h('span', { className: 'dsh-store-spinner', 'aria-hidden': true });
     }
 
-    function ShaderBackdrop() {
+    function ShaderBackdrop({ tone }) {
       const canvasRef = useRef(null);
       useEffect(() => {
         const canvas = canvasRef.current;
@@ -636,10 +1521,16 @@ window.__ModuleLoader__.load({
         gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
         const resolution = gl.getUniformLocation(program, 'u_res');
         const time = gl.getUniformLocation(program, 'u_time');
-        gl.uniform3f(gl.getUniformLocation(program, 'u_c1'), 0.24, 0.52, 1.0);
-        gl.uniform3f(gl.getUniformLocation(program, 'u_c2'), 0.58, 0.36, 0.98);
-        gl.uniform3f(gl.getUniformLocation(program, 'u_c3'), 1.0, 0.36, 0.66);
-        gl.uniform3f(gl.getUniformLocation(program, 'u_c4'), 0.12, 0.78, 0.82);
+        const baseA = tone?.a ?? '#4e7cff';
+        const baseB = tone?.b ?? '#8b5cf6';
+        const color1 = hexToRgb(baseA);
+        const color2 = hexToRgb(mixHex(baseA, baseB, 0.5));
+        const color3 = hexToRgb(baseB);
+        const color4 = hexToRgb(mixHex(baseB, '#ffffff', 0.35));
+        gl.uniform3f(gl.getUniformLocation(program, 'u_c1'), color1[0], color1[1], color1[2]);
+        gl.uniform3f(gl.getUniformLocation(program, 'u_c2'), color2[0], color2[1], color2[2]);
+        gl.uniform3f(gl.getUniformLocation(program, 'u_c3'), color3[0], color3[1], color3[2]);
+        gl.uniform3f(gl.getUniformLocation(program, 'u_c4'), color4[0], color4[1], color4[2]);
         gl.clearColor(0, 0, 0, 0);
         const reducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         let running = true;
@@ -687,7 +1578,7 @@ window.__ModuleLoader__.load({
           removeShader(vertex);
           removeShader(fragment);
         };
-      }, []);
+      }, [tone?.a, tone?.b]);
       return h('span', { className: 'dsh-store-shader', 'aria-hidden': 'true' },
         h('canvas', { className: 'dsh-store-shaderCanvas', ref: canvasRef }),
         h('span', { className: 'dsh-store-shaderGlass' }));
@@ -743,87 +1634,48 @@ window.__ModuleLoader__.load({
               ` ${formatCompact(downloads, language)}`));
     }
 
-    function EntryGallery({ entry, t, ctx }) {
-      const [images, setImages] = useState([]);
+    function CategoryBadge({ label }) {
+      if (typeof label !== 'string' || label === '') return null;
+      return h('span', { className: 'dsh-store-categoryBadge' },
+        h('span', { className: 'dsh-store-categoryDot', 'aria-hidden': true }),
+        h('span', { className: 'dsh-store-categoryLabel' }, label));
+    }
+
+    function EntryMedia({ data, t, canLoad, variant = 'card' }) {
       const [failed, setFailed] = useState([]);
-      const sourceUrl = typeof entry.sourceUrl === 'string' ? entry.sourceUrl : '';
-      const version = entry.primaryVersion?.version;
-      const language = languageOf(ctx);
-      useEffect(() => {
-        let cancelled = false;
-        setFailed([]);
-        setImages([]);
-        const market = ctx.remote?.pluginMarket;
-        if (sourceUrl === '' || typeof version !== 'string' || typeof market?.readEntryDetail !== 'function') {
-          return () => { cancelled = true; };
-        }
-        (async () => {
-          try {
-            const answer = await market.readEntryDetail(sourceUrl, entry.name, version, language);
-            if (cancelled) return;
-            if (!answer?.ok || answer.value?.status !== 'found') return;
-            setImages(extractGallery(answer.value.markdown, answer.value.document));
-          } catch {
-            // The detail page remains usable without a gallery.
-          }
-        })();
-        return () => { cancelled = true; };
-      }, [entry.name, sourceUrl, version, language, ctx]);
-      const visible = images.filter(image => !failed.includes(image.src));
-      if (visible.length === 0) return null;
-      return h('section', { className: 'dsh-store-gallerySection' },
-        h('h3', { className: 'dsh-store-sectionTitle' }, t('screenshots')),
-        h('div', { className: 'dsh-store-gallery', role: 'list', tabIndex: 0, 'aria-label': t('screenshots') },
-          visible.map(image => h('figure', { className: 'dsh-store-galleryItem', role: 'listitem', key: image.src },
-            h('img', {
-              className: 'dsh-store-galleryImg',
+      const images = data?.status === 'found' && Array.isArray(data.images) ? data.images : [];
+      const image = images.find(item => item !== null && typeof item === 'object'
+        && typeof item.src === 'string' && !failed.includes(item.src));
+      const count = images.length;
+      const loading = data?.status === 'loading' || (data?.status === 'idle' && canLoad === true);
+      if (image === undefined && !loading) return null;
+      const backdrop = variant === 'hero' && image !== undefined
+        ? h('span', {
+            className: 'dsh-store-mediaBackdrop',
+            'aria-hidden': true,
+            style: { backgroundImage: `url("${image.src.replace(/"/gu, '%22')}")` },
+          })
+        : null;
+      return h('span', {
+        className: `dsh-store-cardMedia${variant === 'hero' ? ' is-hero' : ''}`,
+        'aria-busy': loading ? 'true' : undefined,
+      },
+        backdrop,
+        image === undefined
+          ? h('span', { className: 'dsh-store-mediaSkeleton', 'aria-hidden': 'true' })
+          : h('img', {
+              className: 'dsh-store-mediaImg',
               src: image.src,
-              alt: image.alt === '' ? t('screenshots') : image.alt,
+              alt: image.alt === '' ? t('preview') : image.alt,
               loading: 'lazy',
+              decoding: 'async',
               referrerPolicy: 'no-referrer',
               onError: () => setFailed(previous => previous.includes(image.src) ? previous : [...previous, image.src]),
-            })))));
-    }
-
-    function useEntryPreview(entry, sourceUrl, ctx) {
-      const [image, setImage] = useState(null);
-      const language = languageOf(ctx);
-      const version = entry.primaryVersion?.version;
-      useEffect(() => {
-        let cancelled = false;
-        setImage(null);
-        const market = ctx.remote?.pluginMarket;
-        if (typeof sourceUrl !== 'string' || sourceUrl === '' || typeof version !== 'string' || typeof market?.readEntryDetail !== 'function') {
-          return () => { cancelled = true; };
-        }
-        (async () => {
-          try {
-            const answer = await market.readEntryDetail(sourceUrl, entry.name, version, language);
-            if (cancelled || !answer?.ok || answer.value?.status !== 'found') return;
-            const next = bestPreview(extractGallery(answer.value.markdown, answer.value.document));
-            if (next !== undefined) setImage(next);
-          } catch {
-            // A missing preview must not affect the card.
-          }
-        })();
-        return () => { cancelled = true; };
-      }, [entry.name, sourceUrl, version, language, ctx]);
-      return image;
-    }
-
-    function EntryPreview({ entry, sourceUrl, t, ctx }) {
-      const [failedSrc, setFailedSrc] = useState('');
-      const image = useEntryPreview(entry, sourceUrl, ctx);
-      if (image === null || image === undefined || failedSrc === image.src) return null;
-      return h('span', { className: 'dsh-store-preview' },
-        h('img', {
-          className: 'dsh-store-previewImg',
-          src: image.src,
-          alt: image.alt === '' ? t('preview') : image.alt,
-          loading: 'lazy',
-          referrerPolicy: 'no-referrer',
-          onError: () => setFailedSrc(image.src),
-        }));
+            }),
+        image !== undefined && count > 0
+          ? h('span', { className: 'dsh-store-previewCount' },
+              count === 1 ? t('previewOne') : t('previews', { count }))
+          : null);
     }
 
     function EntryAction({ entry, title, t, install, openPackage, onAction }) {
@@ -838,6 +1690,7 @@ window.__ModuleLoader__.load({
         }
         if (typeof install === 'function') {
           install({
+            name: entry.name,
             spec: version.install.spec,
             registry: version.install.registry,
             title,
@@ -848,14 +1701,14 @@ window.__ModuleLoader__.load({
       if (status !== 'not-installed' && status !== 'provided') {
         return h('button', {
           type: 'button',
-          className: 'dsh-store-action',
+          className: status === 'update-available' ? 'dsh-store-action is-update' : 'dsh-store-action is-installed',
           onClick: () => run('open'),
         }, status === 'update-available' ? t('updateAvailable') : t('open'));
       }
       if (status === 'provided') {
         return h('button', {
           type: 'button',
-          className: 'dsh-store-action',
+          className: 'dsh-store-action is-provided',
           onClick: () => run('open'),
         }, t('open'));
       }
@@ -868,7 +1721,7 @@ window.__ModuleLoader__.load({
           : t('incompatible');
         return h('button', {
           type: 'button',
-          className: 'dsh-store-action',
+          className: 'dsh-store-action is-incompatible',
           disabled: true,
           title,
         }, t('incompatible'));
@@ -914,34 +1767,70 @@ window.__ModuleLoader__.load({
     function EntryDetail({ entry, t, ctx, install, openPackage, onBack, onAction }) {
       const title = displayTitle(entry, ctx);
       const description = displayDescription(entry, ctx);
+      const parts = packageParts(entry.name);
       const compatibility = entry.primaryVersion?.compatibility;
-      const accent = accentFor(entry.name);
+      const tone = categoryTone(entry);
+      const canLoad = typeof entry.sourceUrl === 'string' && entry.sourceUrl !== '';
+      const data = useEntryData(entry, entry.sourceUrl, ctx, canLoad, { fallback: true });
+      const hasReadme = data.status === 'found' && data.markdown.trim() !== '';
+      const showPackage = parts.full !== '' && (parts.full !== title || parts.scope !== '');
+      const homepage = httpUrl(entry.homepage);
+      const repository = httpUrl(entry.repository?.url);
+      const hasSourceLinks = homepage !== '' || repository !== '';
       return h(Fragment, null,
         h('button', { type: 'button', className: 'dsh-store-back', onClick: onBack },
           h(BackIcon),
           h('span', null, t('back'))),
-        h('div', { className: 'dsh-store-detail' },
-          h('div', {
-            className: 'dsh-store-detailHead',
-            style: { '--dsh-store-accent-a': accent[0], '--dsh-store-accent-b': accent[1] },
-          },
-            h(ShaderBackdrop),
+        h('article', { className: 'dsh-store-detail', style: toneStyle(tone) },
+          h('header', { className: 'dsh-store-detailHead' },
+            h(ShaderBackdrop, { tone }),
             h(EntryIcon, { entry, size: 80 }),
             h('div', { className: 'dsh-store-detailHeadText' },
               h('h2', { className: 'dsh-store-detailTitle' }, title),
-              typeof entry.name === 'string' && entry.name !== '' && entry.name !== title
-                ? h('p', { className: 'dsh-store-package' }, entry.name)
+              showPackage
+                ? h('div', { className: 'dsh-store-detailIdentity' },
+                    h('span', { className: 'dsh-store-package' }, parts.full))
                 : null,
-              typeof entry.author === 'string' && entry.author !== '' &&
-                !(typeof entry.name === 'string' && entry.name.startsWith('@'))
-                ? h('p', { className: 'dsh-store-author' }, t('by', { author: entry.author }))
-                : null,
-              h(EntryStats, { entry, t, ctx }),
-              typeof entry.categoryTitle === 'string' && entry.categoryTitle !== ''
-                ? h('span', { className: 'dsh-store-chip' }, entry.categoryTitle)
-                : null),
+              h('div', { className: 'dsh-store-detailMeta' },
+                entry.primaryVersion?.version !== undefined
+                  ? h('span', { className: 'dsh-store-version', title: t('version') }, `v${entry.primaryVersion.version}`)
+                  : null,
+                h(EntryStats, { entry, t, ctx }),
+                typeof entry.categoryTitle === 'string' && entry.categoryTitle !== ''
+                  ? h(CategoryBadge, { label: entry.categoryTitle })
+                  : null)),
             h(EntryAction, { entry, title, t, install, openPackage, onAction })),
-          h(EntryGallery, { entry, t, ctx }),
+          description !== '' || !hasReadme
+            ? h('p', { className: 'dsh-store-detailDescription' }, description === '' ? t('noDescription') : description)
+            : null,
+          hasSourceLinks
+            ? h('div', { className: 'dsh-store-sourceLinks' },
+                repository !== ''
+                  ? h('a', {
+                      className: 'dsh-store-sourceLink',
+                      href: repository,
+                      target: '_blank',
+                      rel: 'noreferrer noopener',
+                    },
+                      h('span', null, t('sourceCode')),
+                      h('span', { className: 'dsh-store-sourceHost' }, linkHost(repository)),
+                      h('span', { className: 'dsh-store-sourceArrow', 'aria-hidden': true }, '↗'))
+                  : null,
+                homepage !== ''
+                  ? h('a', {
+                      className: 'dsh-store-sourceLink',
+                      href: homepage,
+                      target: '_blank',
+                      rel: 'noreferrer noopener',
+                    },
+                      h('span', null, t('homepage')),
+                      h('span', { className: 'dsh-store-sourceHost' }, linkHost(homepage)),
+                      h('span', { className: 'dsh-store-sourceArrow', 'aria-hidden': true }, '↗'))
+                  : null)
+            : null,
+          compatibility?.compatible === false
+            ? h('p', { className: 'dsh-store-notice dsh-store-compatNotice', role: 'note' }, t('incompatibleReason', { version: compatibility.runtimeVersion }))
+            : null,
           typeof entry.whatItDoes === 'string' && entry.whatItDoes !== ''
             ? h('section', { className: 'dsh-store-detailSection' },
                 h('h3', { className: 'dsh-store-sectionTitle' }, t('whatItDoes')),
@@ -952,127 +1841,309 @@ window.__ModuleLoader__.load({
                 h('h3', { className: 'dsh-store-sectionTitle' }, t('whyForYou')),
                 h('p', { className: 'dsh-store-detailBody' }, entry.whyForYou))
             : null,
-          h('p', { className: 'dsh-store-detailDescription' }, description === '' ? t('noDescription') : description),
-          compatibility?.compatible === false
-            ? h('p', { className: 'dsh-store-error' }, t('incompatibleReason', { version: compatibility.runtimeVersion }))
-            : null,
-          h('dl', { className: 'dsh-store-facts' },
-            h(FactRows, { entry, t, ctx }))));
+          data.status === 'loading'
+            ? h('section', { className: 'dsh-store-readmeSection', 'aria-busy': 'true', 'aria-label': t('fullDescription') },
+                h('div', { className: 'dsh-store-mdSkeleton', 'aria-hidden': 'true' },
+                  h('span'), h('span'), h('span')))
+            : hasReadme
+              ? h('section', { className: 'dsh-store-readmeSection', 'aria-label': t('fullDescription') },
+                  data.source === 'github'
+                    ? h('p', { className: 'dsh-store-readmeSource' }, t('readmeFromGithub'))
+                    : null,
+                  h(ReadmeDocument, {
+                    key: `${entry.name}:${data.document ?? ''}`,
+                    markdown: data.markdown,
+                    documentId: data.document,
+                    t,
+                  }))
+              : null,
+          h('section', { className: 'dsh-store-detailSection dsh-store-factsSection' },
+            h('h3', { className: 'dsh-store-sectionTitle' }, t('details')),
+            h('dl', { className: 'dsh-store-facts' },
+              h(FactRows, { entry, t, ctx })))));
     }
 
-    function PluginCard({ entry, t, ctx, install, openPackage, onOpen, onAction }) {
+    function PreviewCard({ entry, t, ctx, install, openPackage, onOpen, onAction, sourceUrl, rank, eager = false }) {
+      const [rootRef, inView] = useInView();
+      const tone = categoryTone(entry);
       const title = displayTitle(entry, ctx);
-      const description = displayDescription(entry, ctx) || t('noDescription');
-      const packageName = typeof entry.name === 'string' ? entry.name : '';
-      const showPackage = packageName !== '' && packageName !== title;
-      const showAuthor = !packageName.startsWith('@') && typeof entry.author === 'string' && entry.author !== '';
-      const accent = accentFor(entry.name);
+      const parts = packageParts(entry.name);
+      const description = displayDescription(entry, ctx);
+      const why = typeof entry.whyForYou === 'string' ? entry.whyForYou : '';
+      const what = typeof entry.whatItDoes === 'string' && entry.whatItDoes !== ''
+        ? entry.whatItDoes
+        : (description === '' ? t('noDescription') : description);
+      const canLoad = typeof sourceUrl === 'string' && sourceUrl !== '' && typeof entry.primaryVersion?.version === 'string';
+      const data = useEntryData(entry, sourceUrl, ctx, eager || inView);
+      const showPackage = parts.full !== '' && (parts.full !== title || parts.scope !== '');
       return h('article', {
+        ref: rootRef,
         className: 'dsh-store-card',
-        style: { '--dsh-store-accent-a': accent[0], '--dsh-store-accent-b': accent[1] },
+        style: toneStyle(tone),
       },
         h('button', {
           type: 'button',
           className: 'dsh-store-cardMain',
           onClick: () => onOpen(entry),
         },
-          h(EntryIcon, { entry }),
+          h(EntryMedia, { data, t, canLoad }),
           h('span', { className: 'dsh-store-cardBody' },
-            h('span', { className: 'dsh-store-title' }, title),
-            showPackage ? h('span', { className: 'dsh-store-package' }, packageName) : null,
-            showAuthor
-              ? h('span', { className: 'dsh-store-author' }, t('by', { author: entry.author }))
-              : null,
-            h(EntryStats, { entry, t, ctx }),
-            h('span', { className: 'dsh-store-desc' }, description))),
+            h('span', { className: 'dsh-store-cardHead' },
+              rank !== undefined && rank !== null
+                ? h('span', { className: `dsh-store-rankBadge${rank <= 3 ? ` is-rank-${rank}` : ''}` }, `#${rank}`)
+                : null,
+              h(EntryIcon, { entry, size: 40 }),
+              h('span', { className: 'dsh-store-cardTitleWrap' },
+                h('span', { className: 'dsh-store-title' }, title),
+                showPackage ? h('span', { className: 'dsh-store-package' }, parts.full) : null)),
+            h('span', { className: 'dsh-store-cardMeta' },
+              entry.primaryVersion?.version !== undefined
+                ? h('span', { className: 'dsh-store-version', title: t('version') }, `v${entry.primaryVersion.version}`)
+                : null,
+              h(EntryStats, { entry, t, ctx })),
+            h('span', { className: 'dsh-store-desc' }, what),
+            why !== ''
+              ? h('span', { className: 'dsh-store-cardWhy' },
+                  h('span', { className: 'dsh-store-whyLabel' }, t('whyForYou')),
+                  h('span', { className: 'dsh-store-whyText' }, why))
+              : null)),
         h('div', { className: 'dsh-store-cardFoot' },
           typeof entry.categoryTitle === 'string' && entry.categoryTitle !== ''
-            ? h('span', { className: 'dsh-store-chip' }, entry.categoryTitle)
+            ? h(CategoryBadge, { label: entry.categoryTitle })
             : h('span', { className: 'dsh-store-grow' }),
           h(EntryAction, { entry, title, t, install, openPackage, onAction })));
     }
 
-    function FeedCard({ entry, t, ctx, install, openPackage, onOpen, onAction, onNext, sourceUrl }) {
+    function TodayHero({ entry, t, ctx, install, openPackage, onOpen, onAction, sourceUrl }) {
+      const tone = categoryTone(entry);
       const title = displayTitle(entry, ctx);
+      const parts = packageParts(entry.name);
       const description = displayDescription(entry, ctx);
-      const packageName = typeof entry.name === 'string' ? entry.name : '';
-      const showPackage = packageName !== '' && packageName !== title;
-      const showAuthor = !packageName.startsWith('@') && typeof entry.author === 'string' && entry.author !== '';
-      const accent = accentFor(entry.name);
       const what = typeof entry.whatItDoes === 'string' && entry.whatItDoes !== ''
         ? entry.whatItDoes
         : (description === '' ? t('noDescription') : description);
-      return h('article', {
-        className: 'dsh-store-feedCard',
-        style: { '--dsh-store-accent-a': accent[0], '--dsh-store-accent-b': accent[1] },
-      },
-        h(ShaderBackdrop),
+      const why = typeof entry.whyForYou === 'string' ? entry.whyForYou : '';
+      const canLoad = typeof sourceUrl === 'string' && sourceUrl !== '' && typeof entry.primaryVersion?.version === 'string';
+      const data = useEntryData(entry, sourceUrl, ctx, canLoad);
+      const showPackage = parts.full !== '' && (parts.full !== title || parts.scope !== '');
+      return h('article', { className: 'dsh-store-todayHero', style: toneStyle(tone) },
+        h(ShaderBackdrop, { tone }),
         h('button', {
           type: 'button',
-          className: 'dsh-store-feedMain',
+          className: 'dsh-store-todayHeroMain',
           onClick: () => onOpen(entry),
         },
-          h(EntryPreview, { key: entry.name, entry, sourceUrl, t, ctx }),
-          h('span', { className: 'dsh-store-feedHead' },
-            h(EntryIcon, { entry, size: 56 }),
-            h('span', { className: 'dsh-store-feedTitleWrap' },
-              h('span', { className: 'dsh-store-feedTitle' }, title),
-              showPackage ? h('span', { className: 'dsh-store-package' }, packageName) : null,
-              showAuthor
-                ? h('span', { className: 'dsh-store-author' }, t('by', { author: entry.author }))
+          h('span', { className: 'dsh-store-todayHeroContent' },
+            h('span', { className: 'dsh-store-todayBadges' },
+              h('span', { className: 'dsh-store-todayPick' }, t('pickForYou')),
+              typeof entry.categoryTitle === 'string' && entry.categoryTitle !== ''
+                ? h(CategoryBadge, { label: entry.categoryTitle })
+                : null),
+            h('span', { className: 'dsh-store-todayHeroTitle' }, title),
+            showPackage
+              ? h('span', { className: 'dsh-store-todayIdentity' },
+                  h('span', { className: 'dsh-store-package' }, parts.full))
+              : null,
+            h('span', { className: 'dsh-store-todayMeta' },
+              entry.primaryVersion?.version !== undefined
+                ? h('span', { className: 'dsh-store-version', title: t('version') }, `v${entry.primaryVersion.version}`)
                 : null,
               h(EntryStats, { entry, t, ctx })),
-            typeof entry.categoryTitle === 'string' && entry.categoryTitle !== ''
-              ? h('span', { className: 'dsh-store-chip' }, entry.categoryTitle)
+            h('span', { className: 'dsh-store-kicker' }, t('whatItDoes')),
+            h('span', { className: 'dsh-store-todayWhat' }, what),
+            why !== ''
+              ? h('span', { className: 'dsh-store-todayWhy' },
+                  h('span', { className: 'dsh-store-whyLabel' }, t('whyForYou')),
+                  h('span', { className: 'dsh-store-whyText' }, why))
               : null),
-          h('span', { className: 'dsh-store-kicker' }, t('whatItDoes')),
-          h('span', { className: 'dsh-store-what' }, what),
-          typeof entry.whyForYou === 'string' && entry.whyForYou !== ''
-            ? h('span', { className: 'dsh-store-why' },
-                h('span', { className: 'dsh-store-whyLabel' }, t('whyForYou')),
-                h('span', { className: 'dsh-store-whyText' }, entry.whyForYou))
-            : null),
-        h('div', { className: 'dsh-store-feedActions' },
+          h(EntryMedia, { data, t, canLoad, variant: 'hero' })),
+        h('div', { className: 'dsh-store-todayHeroActions' },
           h(EntryAction, { entry, title, t, install, openPackage, onAction }),
-          h('button', { type: 'button', className: 'dsh-store-linkButton', onClick: onNext }, t('showAnother'))));
+          h('button', { type: 'button', className: 'dsh-store-linkButton', onClick: () => onOpen(entry) }, t('details'))));
     }
 
-    function FeaturedCard({ entry, t, ctx, install, openPackage, onOpen, onAction }) {
-      const title = displayTitle(entry, ctx);
-      const description = displayDescription(entry, ctx) || t('noDescription');
-      const packageName = typeof entry.name === 'string' ? entry.name : '';
-      const showPackage = packageName !== '' && packageName !== title;
-      const showAuthor = !packageName.startsWith('@') && typeof entry.author === 'string' && entry.author !== '';
-      const accent = accentFor(entry.name);
-      return h('section', { className: 'dsh-store-featuredSection', 'aria-label': t('featured') },
-        h('div', { className: 'dsh-store-featuredLabel' }, t('featured')),
-        h('article', {
-          className: 'dsh-store-featured',
-          style: { '--dsh-store-accent-a': accent[0], '--dsh-store-accent-b': accent[1] },
+    function InstallDialog({ request, t, ctx, onClose, onInstalled }) {
+      const dialogRef = useRef(null);
+      const mountedRef = useRef(true);
+      const requestIdRef = useRef('');
+      const [phase, setPhase] = useState('confirm');
+      const [error, setError] = useState('');
+      const [pendingBuilds, setPendingBuilds] = useState([]);
+      const [restartRequired, setRestartRequired] = useState(false);
+      const [cancelling, setCancelling] = useState(false);
+
+      useEffect(() => {
+        mountedRef.current = true;
+        const dialog = dialogRef.current;
+        if (dialog !== null && typeof dialog.showModal === 'function' && !dialog.open) {
+          try { dialog.showModal(); } catch { /* The browser refused a modal; the content still renders. */ }
+        }
+        return () => {
+          mountedRef.current = false;
+          if (dialog !== null && dialog.open) {
+            try { dialog.close(); } catch { /* The dialog may already be gone. */ }
+          }
+        };
+      }, []);
+
+      async function runInstall(approvedBuilds) {
+        const manager = ctx.remote?.pluginManager;
+        if (typeof manager?.installBundle !== 'function') {
+          setError(t('installDialogNoManager'));
+          setPhase('error');
+          return;
+        }
+        const requestId = typeof globalThis.crypto?.randomUUID === 'function'
+          ? globalThis.crypto.randomUUID()
+          : `dsh-store-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+        requestIdRef.current = requestId;
+        setError('');
+        setPendingBuilds([]);
+        setRestartRequired(false);
+        setPhase('installing');
+        try {
+          const answer = await manager.installBundle(request.spec, {
+            enabled: true,
+            requestId,
+            ...(typeof request.registry === 'string' && request.registry !== '' ? { registry: request.registry } : {}),
+            ...(Array.isArray(approvedBuilds) && approvedBuilds.length > 0 ? { approvedBuilds: [...approvedBuilds] } : {}),
+          });
+          if (!mountedRef.current) return;
+          let result;
+          if (answer !== null && typeof answer === 'object' && Object.prototype.hasOwnProperty.call(answer, 'ok')) {
+            if (answer.ok !== true) {
+              const pending = answer.error?.details !== null && typeof answer.error?.details === 'object'
+                && Array.isArray(answer.error.details.pendingBuilds)
+                ? answer.error.details.pendingBuilds
+                : [];
+              setError(answer.error?.message || answer.error?.code || t('installDialogFailed'));
+              setPendingBuilds(pending);
+              setPhase('error');
+              return;
+            }
+            result = answer.value;
+          } else {
+            // Older Hosts answered with the ChangeResult directly instead of the Remote wrapper.
+            result = answer;
+          }
+          if (result === null || result === undefined || typeof result !== 'object') {
+            setError(t('installDialogFailed'));
+            setPendingBuilds([]);
+            setPhase('error');
+            return;
+          }
+          if (result?.application === 'failed' || result?.application === 'cancelled') {
+            setError(result?.error?.diagnostic || result?.error?.message || result?.error?.code || t('installDialogFailed'));
+            setPendingBuilds(Array.isArray(result?.pendingBuilds) ? result.pendingBuilds : []);
+            setPhase('error');
+            return;
+          }
+          setRestartRequired(result?.application === 'restart-required');
+          setPhase('done');
+          if (typeof onInstalled === 'function') onInstalled(result);
+        } catch (caught) {
+          if (!mountedRef.current) return;
+          setError(messageOf(caught) || t('installDialogFailed'));
+          setPhase('error');
+        }
+      }
+
+      async function cancelRun() {
+        if (phase !== 'installing' || cancelling) return;
+        const manager = ctx.remote?.pluginManager;
+        if (typeof manager?.cancelInstall !== 'function') return;
+        setCancelling(true);
+        try { await manager.cancelInstall(requestIdRef.current); } catch { /* The run may already be settling. */ }
+        if (!mountedRef.current) return;
+        setCancelling(false);
+        onClose();
+      }
+
+      const title = typeof request.title === 'string' && request.title !== '' ? request.title : request.name;
+      const specText = typeof request.spec === 'string' ? request.spec : '';
+      let body;
+      if (phase === 'confirm') {
+        body = h(Fragment, null,
+          h('p', { className: 'dsh-store-dialogLead' }, title),
+          h('p', { className: 'dsh-store-dialogPackage' }, request.name),
+          request.version !== undefined
+            ? h('p', { className: 'dsh-store-dialogMeta' }, t('versionLabel', { version: request.version }))
+            : null,
+          h('p', { className: 'dsh-store-dialogNote' }, t('installDialogNote')),
+          specText !== ''
+            ? h('div', { className: 'dsh-store-dialogSource' },
+                h('span', { className: 'dsh-store-dialogSourceLabel' }, t('installDialogSource')),
+                h('code', { className: 'dsh-store-dialogSpec' }, specText))
+            : null,
+          h('div', { className: 'dsh-store-dialogActions' },
+            h('button', { type: 'button', className: 'dsh-store-action', autoFocus: true, onClick: onClose }, t('installDialogCancel')),
+            h('button', { type: 'button', className: 'dsh-store-action is-primary', onClick: () => void runInstall([]) }, t('installDialogAction'))));
+      } else if (phase === 'installing') {
+        body = h(Fragment, null,
+          h('div', { className: 'dsh-store-dialogBusy', role: 'status' },
+            h(Spinner),
+            h('span', null, t('installDialogInstalling'))),
+          h('p', { className: 'dsh-store-dialogNote' }, t('installDialogBusy')),
+          specText !== ''
+            ? h('div', { className: 'dsh-store-dialogSource' },
+                h('span', { className: 'dsh-store-dialogSourceLabel' }, t('installDialogSource')),
+                h('code', { className: 'dsh-store-dialogSpec' }, specText))
+            : null,
+          h('div', { className: 'dsh-store-dialogActions' },
+            h('button', { type: 'button', className: 'dsh-store-action', disabled: cancelling, onClick: () => void cancelRun() },
+              cancelling ? t('installDialogCancelling') : t('installDialogCancelRun'))));
+      } else if (phase === 'done') {
+        body = h(Fragment, null,
+          h('div', { className: 'dsh-store-dialogDone', role: 'status' },
+            h('span', { className: 'dsh-store-dialogCheck', 'aria-hidden': true }, '✓'),
+            h('span', null, restartRequired ? t('installDialogDoneRestart') : t('installDialogDone'))),
+          h('p', { className: 'dsh-store-dialogNote' }, t('installDialogDoneNote')),
+          h('div', { className: 'dsh-store-dialogActions' },
+            h('button', { type: 'button', className: 'dsh-store-action is-primary', autoFocus: true, onClick: onClose }, t('installDialogClose'))));
+      } else {
+        body = h(Fragment, null,
+          h('p', { className: 'dsh-store-error' }, error || t('installDialogFailed')),
+          pendingBuilds.length > 0
+            ? h(Fragment, null,
+                h('p', { className: 'dsh-store-dialogNote' }, t('installDialogScripts')),
+                h('ul', { className: 'dsh-store-dialogScripts' },
+                  pendingBuilds.map(name => h('li', { key: name }, h('code', null, name)))),
+                h('div', { className: 'dsh-store-dialogActions' },
+                  h('button', { type: 'button', className: 'dsh-store-action', onClick: onClose }, t('installDialogClose')),
+                  h('button', { type: 'button', className: 'dsh-store-action is-primary', onClick: () => void runInstall(pendingBuilds) }, t('installDialogAllowScripts'))))
+            : h('div', { className: 'dsh-store-dialogActions' },
+                h('button', { type: 'button', className: 'dsh-store-action', onClick: onClose }, t('installDialogClose')),
+                h('button', { type: 'button', className: 'dsh-store-action is-primary', onClick: () => void runInstall([]) }, t('installDialogRetry'))));
+      }
+      return h('dialog', {
+        ref: dialogRef,
+        className: 'dsh-store-dialog',
+        onCancel: event => {
+          event.preventDefault();
+          if (phase !== 'installing') onClose();
         },
-          h(ShaderBackdrop),
-          h('button', {
-            type: 'button',
-            className: 'dsh-store-featuredMain',
-            onClick: () => onOpen(entry),
-          },
-            h(EntryIcon, { entry, size: 72 }),
-            h('span', { className: 'dsh-store-featuredBody' },
-              h('span', { className: 'dsh-store-featuredTitle' }, title),
-              showPackage ? h('span', { className: 'dsh-store-package' }, packageName) : null,
-              showAuthor
-                ? h('span', { className: 'dsh-store-author' }, t('by', { author: entry.author }))
-                : null,
-              h(EntryStats, { entry, t, ctx }),
-              h('span', { className: 'dsh-store-featuredDesc' }, description))),
-          h(EntryAction, { entry, title, t, install, openPackage, onAction })));
+        onClick: event => {
+          if (event.target === dialogRef.current && phase !== 'installing') onClose();
+        },
+      }, h('div', { className: 'dsh-store-dialogCard' },
+        h('div', { className: 'dsh-store-dialogHead' },
+          h('h2', { className: 'dsh-store-dialogTitle' }, t('installDialogTitle')),
+          phase !== 'installing'
+            ? h('button', { type: 'button', className: 'dsh-store-dialogClose', 'aria-label': t('installDialogClose'), onClick: onClose }, '×')
+            : null),
+        body));
     }
+
+    const TODAY_FIRST_BATCH = 5;
+    const TODAY_MORE_STEP = 6;
+    const TOP_LIMIT = 12;
 
     function StoreView(props) {
       const { t, install, openPackage, ctx } = props;
+      const host = props.host === 'panel' || props.host === 'page' ? props.host : 'tab';
       const language = languageOf(ctx);
 
-      const [mode, setMode] = useState(() => readStored(STORAGE.consent, false) === true ? 'today' : 'apps');
+      const [mode, setMode] = useState(() => readStored(STORAGE.consent, false) === true ? 'today' : 'library');
       const [selected, setSelected] = useState(null);
       const [feedback, setFeedback] = useState(() => normalizeFeedback(readStored(STORAGE.feedback, null)));
       const [consent, setConsent] = useState(() => readStored(STORAGE.consent, false) === true);
@@ -1081,6 +2152,9 @@ window.__ModuleLoader__.load({
       const [queue, setQueue] = useState(() => initialCache === null ? [] : cachedQueue(initialCache.data, feedback));
       const [feedLoading, setFeedLoading] = useState(false);
       const [feedError, setFeedError] = useState(null);
+      const [visibleCount, setVisibleCount] = useState(TODAY_FIRST_BATCH);
+      const [installDialog, setInstallDialog] = useState(null);
+      const [hideUnavailable, setHideUnavailable] = useState(() => readStored(STORAGE.hideUnavailable, true) !== false);
 
       const [indexes, setIndexes] = useState([]);
       const [indexesLoading, setIndexesLoading] = useState(true);
@@ -1099,6 +2173,7 @@ window.__ModuleLoader__.load({
       const indexSeq = useRef(0);
       const feedBusy = useRef(false);
       const searchInputRef = useRef(null);
+      const nativeInstall = typeof install === 'function' ? install : null;
 
       function updateFeedback(updater) {
         setFeedback(previous => {
@@ -1112,6 +2187,48 @@ window.__ModuleLoader__.load({
         if (!consent) return;
         const title = displayTitle(entry, ctx);
         updateFeedback(previous => addClick(previous, entry, title));
+      }
+
+      function triggerInstall(request) {
+        if (nativeInstall !== null) {
+          nativeInstall(request);
+          return;
+        }
+        setInstallDialog(request);
+      }
+
+      function openPackageHandler(name) {
+        if (typeof openPackage === 'function') {
+          openPackage(name);
+          return;
+        }
+        try {
+          const navigation = typeof ctx.get === 'function' ? ctx.get('pluginNavigation') : undefined;
+          if (navigation !== undefined && navigation !== null && typeof navigation.openBundle === 'function') {
+            navigation.openBundle(name);
+            return;
+          }
+        } catch {
+          // Fall through to the Plugins panel.
+        }
+        try {
+          const layout = typeof ctx.get === 'function' ? ctx.get('layout') : undefined;
+          if (layout !== undefined && layout !== null && typeof layout.selectPanel === 'function') layout.selectPanel('plugins');
+        } catch {
+          // The Store stays usable without cross-panel navigation.
+        }
+      }
+
+      function handleInstalled() {
+        const name = installDialog?.name;
+        if (typeof name !== 'string' || name === '') return;
+        setQueue(previous => previous.map(pick => pick?.name === name
+          ? { ...pick, installation: { ...(pick.installation ?? {}), status: 'installed' } }
+          : pick));
+        setSelected(previous => previous !== null && previous.name === name
+          ? { ...previous, installation: { ...(previous.installation ?? {}), status: 'installed' } }
+          : previous);
+        setBrowseReload(value => value + 1);
       }
 
       useEffect(() => {
@@ -1172,12 +2289,21 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         if (mode !== 'today' || selected !== null || queue.length === 0 || !consent) return;
-        const name = queue[0]?.name;
-        if (typeof name !== 'string' || feedback.seen.includes(name)) return;
-        updateFeedback(previous => previous.seen.includes(name)
-          ? previous
-          : { ...previous, seen: [...previous.seen, name].slice(-300) });
-      }, [mode, selected, queue, consent, feedback.seen]);
+        const visibleQueue = hideUnavailable ? queue.filter(isEntryAvailable) : queue;
+        const names = visibleQueue
+          .slice(0, visibleCount)
+          .map(pick => (pick !== null && typeof pick === 'object' ? pick.name : undefined))
+          .filter(name => typeof name === 'string' && name !== '');
+        const unseen = names.filter(name => !feedback.seen.includes(name));
+        if (unseen.length === 0) return;
+        updateFeedback(previous => {
+          const nextSeen = [...previous.seen];
+          for (const name of unseen) {
+            if (!nextSeen.includes(name)) nextSeen.push(name);
+          }
+          return { ...previous, seen: nextSeen.slice(-300) };
+        });
+      }, [mode, selected, queue, visibleCount, consent, feedback.seen, hideUnavailable]);
 
       useEffect(() => {
         const timer = setTimeout(() => {
@@ -1306,6 +2432,7 @@ window.__ModuleLoader__.load({
           setFeed(data);
           saveFeedCache(language, data);
           setQueue(freshQueue(data, feedback));
+          setVisibleCount(TODAY_FIRST_BATCH);
         } catch (error) {
           setFeedError(messageOf(error));
         } finally {
@@ -1329,6 +2456,7 @@ window.__ModuleLoader__.load({
         setFeed(null);
         setQueue([]);
         setFeedError(null);
+        setVisibleCount(TODAY_FIRST_BATCH);
       }
 
       function chooseIndex(url) {
@@ -1360,8 +2488,9 @@ window.__ModuleLoader__.load({
         setSelected(typeof sourceUrl === 'string' && sourceUrl !== '' ? { ...entry, sourceUrl } : entry);
       }
 
-      function nextFeed() {
-        setQueue(previous => reorderByClicks(previous.slice(1), feedback));
+      function showMorePicks() {
+        const visibleQueue = hideUnavailable ? queue.filter(isEntryAvailable) : queue;
+        setVisibleCount(previous => Math.min(visibleQueue.length, previous + TODAY_MORE_STEP));
       }
 
       const metadata = browse.data?.metadata;
@@ -1378,6 +2507,10 @@ window.__ModuleLoader__.load({
       const entries = browse.data === null || browse.data === undefined
         ? []
         : browse.data.entries.map(entry => normalizeEntry(entry, browse.data.metadata, ctx));
+      const visibleEntries = hideUnavailable ? entries.filter(isEntryAvailable) : entries;
+      const hiddenUnavailableCount = entries.length - visibleEntries.length;
+      const visibleQueue = hideUnavailable ? queue.filter(isEntryAvailable) : queue;
+      const hiddenPickCount = queue.length - visibleQueue.length;
       const selectedIndexInfo = indexes.find(index => index.url === selectedIndex);
       const selectedIndexTitle = selectedIndexInfo === undefined
         ? ''
@@ -1385,11 +2518,28 @@ window.__ModuleLoader__.load({
       const learningCount = feedback.clicked.reduce((sum, item) => sum + (Number.isFinite(item.count) ? item.count : 1), 0);
       const defaultSortLabel = libraryQueryText(mode, searchText) === '' ? t('sortRecommended') : t('sortBestMatch');
 
+      function hideUnavailableToggle() {
+        return h('button', {
+          type: 'button',
+          className: 'dsh-store-toggle',
+          'aria-pressed': hideUnavailable,
+          title: t('hiddenUnavailableHint'),
+          onClick: () => setHideUnavailable(previous => {
+            const next = !previous;
+            writeStored(STORAGE.hideUnavailable, next);
+            return next;
+          }),
+        },
+          h('span', { className: 'dsh-store-toggleTrack', 'aria-hidden': true },
+            h('span', { className: 'dsh-store-toggleThumb' })),
+          h('span', { className: 'dsh-store-toggleLabel' }, t('hideUnavailable')));
+      }
+
       const topSwitcher = h('div', { className: 'dsh-store-switch', role: 'group', 'aria-label': t('title') },
         [
           { id: 'today', label: t('tabToday'), Icon: TodayIcon },
-          { id: 'games', label: t('tabGames'), Icon: GamesIcon },
-          { id: 'apps', label: t('tabApps'), Icon: AppsIcon },
+          { id: 'top', label: t('tabTop'), Icon: TopIcon },
+          { id: 'library', label: t('tabLibrary'), Icon: LibraryIcon },
           { id: 'search', label: t('tabSearch'), Icon: SearchIcon },
         ].map(tab => h('button', {
           key: tab.id,
@@ -1401,18 +2551,43 @@ window.__ModuleLoader__.load({
           h(tab.Icon),
           h('span', null, tab.label))));
 
-      if (selected !== null) {
-        return h('div', { className: 'dsh-store-root' },
+      function pageHeader() {
+        return h('header', { className: 'dsh-store-pageHead' },
+          h('div', { className: 'dsh-store-pageHeadTitle' },
+            h('span', { className: 'dsh-store-pageMark', 'aria-hidden': true }, h(StorePanelIcon, { size: 24 })),
+            h('h1', { className: 'dsh-store-pageTitle' }, t('pageTitle'))),
+          h('p', { className: 'dsh-store-pageSubtitle' }, t('pageSubtitle')));
+      }
+
+      function shell(content, withTabs = true) {
+        const pageClass = host === 'panel' ? 'dsh-store-page is-panel' : host === 'page' ? 'dsh-store-page is-page' : 'dsh-store-page is-tab';
+        return h('div', { className: pageClass },
           h('style', null, STYLE),
-          h(EntryDetail, {
-            entry: selected,
-            t,
-            ctx,
-            install,
-            openPackage,
-            onBack: () => setSelected(null),
-            onAction: () => recordClick(selected),
-          }));
+          host === 'page' || host === 'panel' ? pageHeader() : null,
+          h('div', { className: 'dsh-store-root' },
+            withTabs ? topSwitcher : null,
+            content,
+            installDialog !== null && nativeInstall === null
+              ? h(InstallDialog, {
+                  request: installDialog,
+                  t,
+                  ctx,
+                  onClose: () => setInstallDialog(null),
+                  onInstalled: handleInstalled,
+                })
+              : null));
+      }
+
+      if (selected !== null) {
+        return shell(h(EntryDetail, {
+          entry: selected,
+          t,
+          ctx,
+          install: triggerInstall,
+          openPackage: openPackageHandler,
+          onBack: () => setSelected(null),
+          onAction: () => recordClick(selected),
+        }), false);
       }
 
       if (mode !== 'today') {
@@ -1433,70 +2608,95 @@ window.__ModuleLoader__.load({
               h('p', { className: 'dsh-store-muted' }, t('noIndexesBody')));
           }
           const hasData = browse.data !== null && browse.data !== undefined;
-          const canFeature = hasData && (mode === 'apps' || mode === 'games') && category === '' && sortId === 'default';
-          const featuredIndex = canFeature
-            ? entries.findIndex(entry => entry.primaryVersion?.compatibility?.compatible === true || entry.primaryVersion?.compatibility?.exempted === true)
-            : -1;
-          const featuredEntry = featuredIndex >= 0 ? entries[featuredIndex] : null;
-          const gridEntries = featuredEntry === null ? entries : entries.filter((_, index) => index !== featuredIndex);
+          const isTop = mode === 'top';
+          const isSearch = mode === 'search';
+          const sortSelect = h('select', {
+            className: 'dsh-store-select',
+            'aria-label': t('sortLabel'),
+            value: sortId,
+            onChange: event => setSortId(event.target.value),
+          },
+            h('option', { value: 'default' }, defaultSortLabel),
+            h('option', { value: 'published' }, t('sortNewest')),
+            sortOptions.map(option => h('option', { key: option.id, value: `key:${option.id}` }, option.title)));
+          const indexSelect = indexes.length > 1
+            ? h('select', {
+                className: 'dsh-store-select',
+                'aria-label': t('indexLabel'),
+                title: selectedIndexTitle,
+                value: selectedIndex,
+                onChange: event => chooseIndex(event.target.value),
+              },
+                indexes.map(index => h('option', { key: index.url, value: index.url },
+                  localizeText(ctx, index.title) || index.url)))
+            : null;
+          const controls = [];
+          if (!isTop) controls.push(sortSelect);
+          controls.push(hideUnavailableToggle());
+          if (indexSelect !== null) controls.push(indexSelect);
+          const header = h('div', { className: 'dsh-store-libraryHeader' },
+            isSearch
+              ? h('div', { className: 'dsh-store-searchRow' },
+                  h('label', { className: 'dsh-store-search' },
+                    h(SearchIcon),
+                    h('span', { className: 'dsh-store-srOnly' }, t('searchLabel')),
+                    h('input', {
+                      ref: searchInputRef,
+                      type: 'search',
+                      value: searchInput,
+                      placeholder: t('searchPlaceholder'),
+                      autoComplete: 'off',
+                      onChange: event => setSearchInput(event.target.value),
+                    })))
+              : null,
+            categoryOptions.length > 0
+              ? h('div', { className: 'dsh-store-categoryBar', role: 'group', 'aria-label': t('categoryLabel') },
+                  h('button', {
+                    type: 'button',
+                    className: 'dsh-store-categoryChip',
+                    'aria-pressed': category === '',
+                    onClick: () => setCategory(''),
+                  }, t('allCategories')),
+                  categoryOptions.map(option => h('button', {
+                    key: option.id,
+                    type: 'button',
+                    className: 'dsh-store-categoryChip',
+                    'aria-pressed': category === option.id,
+                    style: toneStyle(categoryTone({ category: option.id, categoryTitle: option.title })),
+                    onClick: () => setCategory(option.id),
+                  },
+                    h('span', { className: 'dsh-store-categoryDot', 'aria-hidden': true }),
+                    h('span', { className: 'dsh-store-categoryChipLabel' }, option.title))))
+              : null,
+            controls.length > 0 ? h('div', { className: 'dsh-store-controls' }, controls) : null);
+          const shownEntries = isTop ? visibleEntries.slice(0, TOP_LIMIT) : visibleEntries;
+          const grid = shownEntries.length > 0
+            ? h('div', { className: `dsh-store-grid${isTop ? ' is-top' : ''}` },
+                shownEntries.map((entry, index) => h(PreviewCard, {
+                  key: entry.name,
+                  entry,
+                  t,
+                  ctx,
+                  install: triggerInstall,
+                  openPackage: openPackageHandler,
+                  sourceUrl: selectedIndex,
+                  rank: isTop ? index + 1 : undefined,
+                  onOpen: item => openEntry(item, selectedIndex),
+                  onAction: () => recordClick(entry),
+                })))
+            : null;
           return h(Fragment, null,
-            h('div', { className: 'dsh-store-libraryHeader' },
-              mode === 'search'
-                ? h('div', { className: 'dsh-store-searchRow' },
-                    h('label', { className: 'dsh-store-search' },
-                      h(SearchIcon),
-                      h('span', { className: 'dsh-store-srOnly' }, t('searchLabel')),
-                      h('input', {
-                        ref: searchInputRef,
-                        type: 'search',
-                        value: searchInput,
-                        placeholder: t('searchPlaceholder'),
-                        autoComplete: 'off',
-                        onChange: event => setSearchInput(event.target.value),
-                      })))
-                : null,
-              categoryOptions.length > 0
-                ? h('div', { className: 'dsh-store-categoryBar', role: 'group', 'aria-label': t('categoryLabel') },
-                    h('button', {
-                      type: 'button',
-                      className: 'dsh-store-categoryChip',
-                      'aria-pressed': category === '',
-                      onClick: () => setCategory(''),
-                    }, t('allCategories')),
-                    categoryOptions.map(option => h('button', {
-                      key: option.id,
-                      type: 'button',
-                      className: 'dsh-store-categoryChip',
-                      'aria-pressed': category === option.id,
-                      onClick: () => setCategory(option.id),
-                    }, option.title)))
-                : null,
-              h('div', { className: 'dsh-store-controls' },
-                h('select', {
-                  className: 'dsh-store-select',
-                  'aria-label': t('sortLabel'),
-                  value: sortId,
-                  onChange: event => setSortId(event.target.value),
-                },
-                  h('option', { value: 'default' }, defaultSortLabel),
-                  h('option', { value: 'published' }, t('sortNewest')),
-                  sortOptions.map(option => h('option', { key: option.id, value: `key:${option.id}` }, option.title))),
-                indexes.length > 1
-                  ? h('select', {
-                      className: 'dsh-store-select',
-                      'aria-label': t('indexLabel'),
-                      title: selectedIndexTitle,
-                      value: selectedIndex,
-                      onChange: event => chooseIndex(event.target.value),
-                    },
-                      indexes.map(index => h('option', { key: index.url, value: index.url },
-                        localizeText(ctx, index.title) || index.url)))
-                  : null)),
+            header,
             h('div', { className: 'dsh-store-statusRow', role: 'status' },
               browse.loading
                 ? h(Fragment, null, h(Spinner), h('span', null, t('loading')))
                 : hasData
-                  ? h('span', null, t('resultCount', { count: formatCount(browse.data.total, language) }))
+                  ? h(Fragment, null,
+                      h('span', null, t('resultCount', { count: formatCount(browse.data.total, language) })),
+                      hiddenUnavailableCount > 0
+                        ? h('span', { className: 'dsh-store-muted' }, ` · ${t('hiddenUnavailable', { count: hiddenUnavailableCount })}`)
+                        : null,
+                      isTop ? h('span', { className: 'dsh-store-muted' }, ` · ${t('topCaption')}`) : null)
                   : null),
             browse.error !== null
               ? h('div', { className: 'dsh-store-notice', role: 'alert' },
@@ -1511,33 +2711,11 @@ window.__ModuleLoader__.load({
                     : h('div', { className: 'dsh-store-empty' }, h('p', { className: 'dsh-store-muted' }, t('resultEmpty'))))
               : entries.length === 0
                 ? h('div', { className: 'dsh-store-empty' }, h('p', { className: 'dsh-store-muted' }, t('resultEmpty')))
+                : visibleEntries.length === 0
+                  ? h('div', { className: 'dsh-store-empty' }, h('p', { className: 'dsh-store-muted' }, t('allHidden')))
                 : h(Fragment, null,
-                    featuredEntry !== null
-                      ? h(FeaturedCard, {
-                          key: 'featured',
-                          entry: featuredEntry,
-                          t,
-                          ctx,
-                          install,
-                          openPackage,
-                          onOpen: entry => openEntry(entry, selectedIndex),
-                          onAction: () => recordClick(featuredEntry),
-                        })
-                      : null,
-                    gridEntries.length > 0
-                      ? h('div', { className: 'dsh-store-grid' },
-                          gridEntries.map(entry => h(PluginCard, {
-                            key: entry.name,
-                            entry,
-                            t,
-                            ctx,
-                            install,
-                            openPackage,
-                            onOpen: entry => openEntry(entry, selectedIndex),
-                            onAction: () => recordClick(entry),
-                          })))
-                      : null,
-                    browse.data.nextOffset !== null
+                    grid,
+                    !isTop && browse.data.nextOffset !== null
                       ? h('div', { className: 'dsh-store-row dsh-store-center' },
                           h('button', {
                             type: 'button',
@@ -1547,13 +2725,10 @@ window.__ModuleLoader__.load({
                           }, browse.loadingMore ? t('loading') : t('loadMore')))
                       : null));
         })();
-        return h('div', { className: 'dsh-store-root' },
-          h('style', null, STYLE),
-          topSwitcher,
-          browseBody);
+        return shell(browseBody);
       }
 
-      const forYouBody = (() => {
+      const todayBody = (() => {
         if (!consent) {
           return h('div', { className: 'dsh-store-intro' },
             h('h2', { className: 'dsh-store-introTitle' }, t('forYouIntroTitle')),
@@ -1585,7 +2760,6 @@ window.__ModuleLoader__.load({
         }
         const profileSummary = typeof feed.profile?.summary === 'string' ? feed.profile.summary : '';
         const sessionCount = Number.isFinite(feed.sessionCount) ? feed.sessionCount : 0;
-        const current = queue[0];
         const metaParts = [];
         if (sessionCount > 0) {
           metaParts.push(sessionCount === 1 ? t('forYouSessionsOne') : t('forYouSessions', { count: sessionCount }));
@@ -1594,8 +2768,66 @@ window.__ModuleLoader__.load({
           metaParts.push(learningCount === 1 ? t('forYouLearningOne') : t('forYouLearning', { count: learningCount }));
         }
         const hasContext = profileSummary !== '' || metaParts.length > 0;
+        const currentPicks = visibleQueue.slice(0, visibleCount);
+        const hero = currentPicks[0];
+        const sidePicks = currentPicks.slice(1, 2);
+        const morePicks = currentPicks.slice(2);
+        const hasMorePicks = visibleQueue.length > currentPicks.length;
+        const feedIndexUrl = feed.indexUrl;
+        const openToday = item => openEntry(item, feedIndexUrl);
+        const board = currentPicks.length === 0
+          ? h('div', { className: 'dsh-store-empty' },
+              h('p', { className: 'dsh-store-muted' }, queue.length === 0
+                ? (!Array.isArray(feed.picks) || feed.picks.length === 0 ? t('forYouEmpty') : t('forYouEnd'))
+                : t('allHidden')))
+          : h('div', { className: `dsh-store-todayBoard${sidePicks.length > 0 ? ' hasSide' : ''}` },
+              h(TodayHero, {
+                key: hero.name,
+                entry: hero,
+                t,
+                ctx,
+                install: triggerInstall,
+                openPackage: openPackageHandler,
+                sourceUrl: feedIndexUrl,
+                onOpen: openToday,
+                onAction: () => recordClick(hero),
+              }),
+              sidePicks.length > 0
+                ? h('div', { className: 'dsh-store-todaySide' },
+                    sidePicks.map(item => h(PreviewCard, {
+                      key: item.name,
+                      entry: item,
+                      t,
+                      ctx,
+                      install: triggerInstall,
+                      openPackage: openPackageHandler,
+                      sourceUrl: feedIndexUrl,
+                      eager: true,
+                      onOpen: openToday,
+                      onAction: () => recordClick(item),
+                    })))
+                : null,
+              morePicks.length > 0
+                ? h('div', { className: 'dsh-store-todayMore' },
+                    morePicks.map(item => h(PreviewCard, {
+                      key: item.name,
+                      entry: item,
+                      t,
+                      ctx,
+                      install: triggerInstall,
+                      openPackage: openPackageHandler,
+                      sourceUrl: feedIndexUrl,
+                      onOpen: openToday,
+                      onAction: () => recordClick(item),
+                    })))
+                : null);
         return h(Fragment, null,
           h('div', { className: 'dsh-store-feedActionsRow' },
+            hideUnavailableToggle(),
+            hiddenPickCount > 0
+              ? h('span', { className: 'dsh-store-muted' }, t('hiddenUnavailable', { count: hiddenPickCount }))
+              : null,
+            h('span', { className: 'dsh-store-grow' }),
             h('button', {
               type: 'button',
               className: 'dsh-store-action',
@@ -1616,21 +2848,11 @@ window.__ModuleLoader__.load({
                 h('span', null, feedError),
                 h('button', { type: 'button', className: 'dsh-store-linkButton', onClick: () => void loadForYou() }, t('retry')))
             : null,
-          current === undefined
-            ? h('div', { className: 'dsh-store-empty' },
-                h('p', { className: 'dsh-store-muted' }, !Array.isArray(feed.picks) || feed.picks.length === 0 ? t('forYouEmpty') : t('forYouEnd')))
-            : h(FeedCard, {
-                key: current.name,
-                entry: current,
-                t,
-                ctx,
-                install,
-                openPackage,
-                sourceUrl: feed.indexUrl,
-                onOpen: entry => openEntry(entry, feed.indexUrl),
-                onAction: () => recordClick(current),
-                onNext: nextFeed,
-              }),
+          board,
+          hasMorePicks
+            ? h('div', { className: 'dsh-store-row dsh-store-center' },
+                h('button', { type: 'button', className: 'dsh-store-action', onClick: showMorePicks }, t('showMorePicks')))
+            : null,
           hasContext
             ? h('div', { className: 'dsh-store-context' },
                 profileSummary !== '' || sessionCount > 0
@@ -1645,19 +2867,23 @@ window.__ModuleLoader__.load({
             : null);
       })();
 
-      return h('div', { className: 'dsh-store-root' },
-        h('style', null, STYLE),
-        topSwitcher,
-        forYouBody);
+      return shell(todayBody);
     }
-
     const STYLE = `
+.dsh-store-page{display:flex;flex-direction:column;gap:18px;width:100%;max-width:1180px;margin:0 auto;padding:24px 28px 48px;min-width:0;color:var(--dsw-alias-label-primary);}
+.dsh-store-page.is-tab{max-width:none;margin:0;padding:0;gap:0;}
 .dsh-store-root{display:flex;flex-direction:column;gap:16px;min-width:0;color:var(--dsw-alias-label-primary);}
 .dsh-store-root *{box-sizing:border-box;}
 .dsh-store-root button:focus-visible,.dsh-store-root select:focus-visible,.dsh-store-root input:focus-visible,.dsh-store-root a:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px;}
 .dsh-store-root .dsh-store-gallery:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px;}
 .dsh-store-srOnly{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}
-.dsh-store-switch{display:inline-flex;align-self:flex-start;gap:4px;max-width:100%;padding:4px;overflow-x:auto;border:1px solid var(--dsw-alias-border-l1);border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 22%,var(--dsw-alias-border-l1));border-radius:999px;background:var(--dsw-alias-bg-layer-2);background:linear-gradient(120deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 16%,var(--dsw-alias-bg-layer-2)),color-mix(in srgb,var(--dsw-alias-state-success-primary,var(--dsw-alias-brand-primary)) 8%,var(--dsw-alias-bg-layer-2)));box-shadow:0 8px 24px color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent),inset 0 1px 0 color-mix(in srgb,var(--dsw-alias-bg-base) 55%,transparent);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);}
+.dsh-store-inlineIcon{flex:none;display:block;}
+.dsh-store-pageHead{display:flex;flex-direction:column;gap:6px;min-width:0;padding:2px 2px 0;}
+.dsh-store-pageHeadTitle{display:flex;align-items:center;gap:11px;min-width:0;}
+.dsh-store-pageMark{display:inline-flex;flex:none;align-items:center;justify-content:center;width:40px;height:40px;border-radius:14px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 24%,var(--dsw-alias-border-l1));background:var(--dsw-alias-bg-layer-1);background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 20%,var(--dsw-alias-bg-layer-1)),color-mix(in srgb,var(--dsw-alias-state-success-primary,var(--dsw-alias-brand-primary)) 10%,var(--dsw-alias-bg-layer-1)));color:var(--dsw-alias-brand-primary);box-shadow:0 8px 22px color-mix(in srgb,var(--dsw-alias-brand-primary) 16%,transparent);}
+.dsh-store-pageTitle{margin:0;font-size:26px;font-weight:650;line-height:34px;letter-spacing:-.015em;overflow-wrap:anywhere;}
+.dsh-store-pageSubtitle{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
+.dsh-store-switch{display:inline-flex;align-self:flex-start;gap:4px;max-width:100%;padding:4px;overflow-x:auto;border:1px solid var(--dsw-alias-border-l1);border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 22%,var(--dsw-alias-border-l1));border-radius:999px;background:var(--dsw-alias-bg-layer-2);background:linear-gradient(120deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 16%,var(--dsw-alias-bg-layer-2)),color-mix(in srgb,var(--dsw-alias-state-success-primary,var(--dsw-alias-brand-primary)) 8%,var(--dsw-alias-bg-layer-2)));box-shadow:0 8px 24px color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent),inset 0 1px 0 color-mix(in srgb,var(--dsw-alias-bg-base) 55%,transparent);scrollbar-width:thin;-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);}
 .dsh-store-switchBtn{display:inline-flex;flex:none;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 14px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;transition:background .18s ease,color .18s ease,border-color .18s ease,box-shadow .18s ease;}
 .dsh-store-switchBtn svg{flex:none;display:block;width:18px;height:18px;}
 .dsh-store-switchBtn:hover{color:var(--dsw-alias-label-primary);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 45%,transparent);}
@@ -1667,133 +2893,363 @@ window.__ModuleLoader__.load({
 .dsh-store-searchRow{display:flex;flex:1 1 100%;min-width:0;}
 .dsh-store-searchRow .dsh-store-search{flex:1 1 auto;max-width:100%;}
 .dsh-store-categoryBar{display:flex;flex:1 1 100%;align-items:center;gap:6px;min-width:0;padding:2px 0;overflow-x:auto;scrollbar-width:thin;}
-.dsh-store-categoryChip{display:inline-flex;flex:none;align-items:center;height:32px;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 82%,transparent);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:18px;white-space:nowrap;cursor:pointer;transition:background .16s ease,color .16s ease,border-color .16s ease;}
+.dsh-store-categoryChip{display:inline-flex;flex:none;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 82%,transparent);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:18px;white-space:nowrap;cursor:pointer;transition:background .16s ease,color .16s ease,border-color .16s ease;}
 .dsh-store-categoryChip:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l3);}
-.dsh-store-categoryChip[aria-pressed="true"]{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-1);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-weight:600;}
+.dsh-store-categoryChip[aria-pressed="true"]{border-color:color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 55%,var(--dsw-alias-border-l2));background:var(--dsw-alias-bg-layer-1);background:color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 15%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-weight:600;}
+.dsh-store-categoryDot{display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;background:linear-gradient(135deg,var(--dsh-store-tone-a,#4e7cff),var(--dsh-store-tone-b,#8b5cf6));}
+.dsh-store-categoryChipLabel{overflow:hidden;text-overflow:ellipsis;}
 .dsh-store-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-left:auto;}
 .dsh-store-search{display:flex;flex:1 1 260px;align-items:center;gap:8px;min-width:220px;height:38px;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 84%,transparent);color:var(--dsw-alias-label-secondary);-webkit-backdrop-filter:blur(14px) saturate(150%);backdrop-filter:blur(14px) saturate(150%);}
 .dsh-store-search:focus-within{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px;}
 .dsh-store-search input{flex:1;min-width:0;padding:0;border:0;outline:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;line-height:20px;}
 .dsh-store-search input::placeholder{color:var(--dsw-alias-label-tertiary);}
 .dsh-store-select{max-width:220px;height:36px;padding:0 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;}
-.dsh-store-inlineIcon{flex:none;display:block;}
-.dsh-store-statusRow{display:flex;align-items:center;gap:8px;min-height:20px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);}
+.dsh-store-statusRow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:20px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);}
 .dsh-store-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
 .dsh-store-center{justify-content:center;}
 .dsh-store-grow{flex:1;}
-.dsh-store-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;align-items:start;}
-.dsh-store-card{display:flex;flex-direction:column;gap:12px;min-width:0;padding:14px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-bg-layer-1);background-image:linear-gradient(145deg,color-mix(in srgb,var(--dsh-store-accent-a,var(--dsw-alias-brand-primary)) 10%,transparent),color-mix(in srgb,var(--dsh-store-accent-b,var(--dsw-alias-brand-primary)) 4%,transparent) 42%,transparent 70%);box-shadow:0 6px 20px color-mix(in srgb,var(--dsw-alias-label-primary) 5%,transparent);transition:border-color .18s ease,box-shadow .18s ease;}
-.dsh-store-card:hover{border-color:color-mix(in srgb,var(--dsh-store-accent-a,var(--dsw-alias-brand-primary)) 35%,var(--dsw-alias-border-l2));box-shadow:0 12px 30px color-mix(in srgb,var(--dsw-alias-label-primary) 10%,transparent);}
-.dsh-store-cardMain{display:flex;align-items:flex-start;gap:12px;width:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;}
-.dsh-store-cardBody{display:flex;flex:1;flex-direction:column;gap:2px;min-width:0;}
-.dsh-store-icon{display:inline-flex;flex:none;align-items:center;justify-content:center;width:40px;height:40px;overflow:hidden;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-lg);color:var(--dsw-alias-label-secondary);}
+.dsh-store-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;align-items:stretch;}
+.dsh-store-grid.is-top{align-items:stretch;}
+.dsh-store-card{position:relative;display:flex;flex-direction:column;min-width:0;padding:12px;border:1px solid var(--dsw-alias-border-l1);border-color:color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 18%,var(--dsw-alias-border-l1));border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-bg-layer-1);background-image:linear-gradient(160deg,color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 7%,transparent),color-mix(in srgb,var(--dsh-store-tone-b,#8b5cf6) 3%,transparent) 42%,transparent 72%);box-shadow:0 10px 28px color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent);transition:border-color .18s ease,box-shadow .18s ease;}
+.dsh-store-card:hover{border-color:color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 38%,var(--dsw-alias-border-l2));box-shadow:0 18px 38px color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 12%,transparent);}
+.dsh-store-cardMain{display:flex;flex:1;flex-direction:column;gap:12px;width:100%;min-width:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;}
+.dsh-store-cardBody{display:flex;flex-direction:column;gap:7px;min-width:0;padding:0 2px;}
+.dsh-store-cardHead{display:flex;align-items:flex-start;gap:10px;min-width:0;}
+.dsh-store-cardTitleWrap{display:flex;flex:1;flex-direction:column;gap:2px;min-width:0;}
+.dsh-store-icon{display:inline-flex;flex:none;align-items:center;justify-content:center;width:40px;height:40px;overflow:hidden;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-lg);background:color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-secondary);}
 .dsh-store-iconImg{width:100%;height:100%;object-fit:contain;}
-.dsh-store-title{font-size:14px;font-weight:500;line-height:20px;overflow-wrap:anywhere;}
-.dsh-store-author{margin:2px 0 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere;}
-.dsh-store-package{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
-.dsh-store-stats{display:inline-flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:2px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;font-variant-numeric:tabular-nums;}
+.dsh-store-title{display:-webkit-box;overflow:hidden;font-size:16px;font-weight:600;line-height:22px;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2;}
+.dsh-store-package{margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere;}
+.dsh-store-authorRow{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;}
+.dsh-store-authorMark{display:inline-flex;flex:none;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 22%,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary);font-size:10px;font-weight:700;line-height:1;text-transform:uppercase;}
+.dsh-store-author{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
+.dsh-store-cardMeta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:18px;}
+.dsh-store-version{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:11px;line-height:16px;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.dsh-store-stats{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;font-variant-numeric:tabular-nums;}
 .dsh-store-stat{display:inline-flex;align-items:center;gap:2px;white-space:nowrap;}
-.dsh-store-desc{display:-webkit-box;overflow:hidden;margin-top:4px;font-size:13px;line-height:18px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2;}
-.dsh-store-cardFoot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;}
-.dsh-store-chip{display:inline-flex;align-items:center;max-width:100%;padding:2px 8px;overflow:hidden;border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;text-overflow:ellipsis;white-space:nowrap;}
-.dsh-store-action{display:inline-flex;flex:none;align-items:center;justify-content:center;min-height:30px;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;font-weight:400;line-height:20px;white-space:nowrap;cursor:pointer;}
+.dsh-store-desc{display:-webkit-box;overflow:hidden;font-size:13px;line-height:19px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2;}
+.dsh-store-cardWhy{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:var(--dsw-radius-md);background:color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 8%,var(--dsw-alias-bg-layer-2));}
+.dsh-store-whyLabel{font-size:10px;font-weight:700;line-height:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--dsw-alias-label-secondary);}
+.dsh-store-whyText{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
+.dsh-store-cardFoot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;padding:10px 2px 2px;border-top:0.5px solid var(--dsw-alias-border-l2);}
+.dsh-store-categoryBadge{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;padding:3px 9px 3px 7px;overflow:hidden;border:1px solid color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 25%,var(--dsw-alias-border-l1));border-radius:999px;background:color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 9%,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-secondary);font-size:11px;line-height:16px;font-weight:500;}
+.dsh-store-categoryLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.dsh-store-cardMedia{position:relative;display:block;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:calc(var(--dsw-radius-xl) - 6px);background:var(--dsw-alias-bg-layer-2);isolation:isolate;}
+.dsh-store-mediaImg{display:block;width:100%;height:100%;object-fit:cover;object-position:center top;}
+.dsh-store-mediaFallback{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;width:100%;height:100%;padding:16px;text-align:center;color:var(--dsw-alias-label-secondary);background:linear-gradient(135deg,color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 18%,var(--dsw-alias-bg-layer-2)),color-mix(in srgb,var(--dsh-store-tone-b,#8b5cf6) 12%,var(--dsw-alias-bg-layer-2)));}
+.dsh-store-mediaFallback svg{color:var(--dsh-store-tone-a,#4e7cff);}
+.dsh-store-mediaFallbackText{font-size:12px;line-height:18px;}
+.dsh-store-mediaSkeleton{display:block;width:100%;height:100%;background:linear-gradient(100deg,var(--dsw-alias-bg-layer-2) 28%,color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 12%,var(--dsw-alias-bg-layer-2)) 50%,var(--dsw-alias-bg-layer-2) 72%);background-size:200% 100%;animation:dsh-store-shimmer 1.4s linear infinite;}
+@keyframes dsh-store-shimmer{from{background-position:200% 0;}to{background-position:-200% 0;}}
+.dsh-store-rankBadge{position:absolute;top:10px;left:10px;z-index:2;display:inline-flex;align-items:center;justify-content:center;min-width:32px;height:26px;padding:0 8px;border-radius:999px;background:rgba(12,14,22,.72);color:#fff;font-size:12px;font-weight:700;line-height:18px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);}
+.dsh-store-rankBadge.is-rank-1{background:linear-gradient(135deg,#f8cd62,#e6a21a);color:#2a1c02;}
+.dsh-store-rankBadge.is-rank-2{background:linear-gradient(135deg,#e2e7ef,#b2bccb);color:#1d2533;}
+.dsh-store-rankBadge.is-rank-3{background:linear-gradient(135deg,#e9aa79,#cc7f4c);color:#321c0b;}
+.dsh-store-previewCount{position:absolute;top:10px;right:10px;z-index:2;display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:999px;background:rgba(12,14,22,.72);color:#fff;font-size:11px;line-height:16px;font-weight:500;white-space:nowrap;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);}
+.dsh-store-action{display:inline-flex;flex:none;align-items:center;justify-content:center;min-height:32px;padding:0 13px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;transition:background .16s ease,border-color .16s ease,color .16s ease,box-shadow .16s ease;}
 .dsh-store-action:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}
 .dsh-store-action.is-primary{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-1);background:linear-gradient(180deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 22%,var(--dsw-alias-bg-layer-1)),color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,var(--dsw-alias-bg-layer-1)));color:var(--dsw-alias-brand-primary);font-weight:600;box-shadow:0 4px 14px color-mix(in srgb,var(--dsw-alias-brand-primary) 18%,transparent);}
 .dsh-store-action.is-primary:hover:not(:disabled){background:var(--dsw-alias-bg-layer-1);background:linear-gradient(180deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 28%,var(--dsw-alias-bg-layer-1)),color-mix(in srgb,var(--dsw-alias-brand-primary) 16%,var(--dsw-alias-bg-layer-1)));}
-.dsh-store-action:disabled{opacity:.5;cursor:not-allowed;}
+.dsh-store-action.is-installed{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary,#2f9e5b) 42%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-success-primary,#2f9e5b) 10%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);}
+.dsh-store-action.is-installed::before,.dsh-store-action.is-update::before,.dsh-store-action.is-incompatible::before,.dsh-store-action.is-provided::before{content:'';flex:none;width:6px;height:6px;border-radius:50%;margin-right:6px;}
+.dsh-store-action.is-installed::before{background:var(--dsw-alias-state-success-primary,#2f9e5b);}
+.dsh-store-action.is-update{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#d97706) 45%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#d97706) 11%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);}
+.dsh-store-action.is-update::before{background:var(--dsw-alias-state-warn-primary,#d97706);}
+.dsh-store-action.is-provided{border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);}
+.dsh-store-action.is-provided::before{background:var(--dsw-alias-label-tertiary);}
+.dsh-store-action.is-incompatible{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary);}
+.dsh-store-action.is-incompatible::before{background:var(--dsw-alias-state-error-primary);}
+.dsh-store-action:disabled{opacity:.55;cursor:not-allowed;}
 .dsh-store-linkButton{padding:4px 2px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;}
 .dsh-store-linkButton:hover{color:var(--dsw-alias-label-primary);text-decoration:underline;}
+.dsh-store-back{display:inline-flex;align-self:flex-start;align-items:center;gap:5px;padding:4px 2px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;}
+.dsh-store-back:hover{color:var(--dsw-alias-label-primary);}
 .dsh-store-muted{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere;}
 .dsh-store-meta{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);}
+.dsh-store-notice{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0;padding:10px 12px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;overflow-wrap:anywhere;}
 .dsh-store-error{color:var(--dsw-alias-state-error-primary);font-size:13px;line-height:20px;overflow-wrap:anywhere;}
 .dsh-store-errorBox{display:flex;flex-direction:column;gap:8px;padding:16px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);}
 .dsh-store-errorTitle{margin:0;font-size:14px;font-weight:500;line-height:20px;}
-.dsh-store-notice{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0;padding:10px 12px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;overflow-wrap:anywhere;}
-.dsh-store-errorBox .dsh-store-notice{padding:0;background:transparent;}
 .dsh-store-loader{display:flex;align-items:center;justify-content:center;gap:8px;padding:48px 0;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px;}
 .dsh-store-spinner{display:inline-block;flex:none;width:14px;height:14px;border:2px solid var(--dsw-alias-border-l2);border-top-color:var(--dsw-alias-brand-primary);border-radius:50%;animation:dsh-store-spin .8s linear infinite;}
 @keyframes dsh-store-spin{to{transform:rotate(360deg);}}
-.dsh-store-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:48px 0;text-align:center;}
+.dsh-store-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:44px 0;text-align:center;}
 .dsh-store-empty .dsh-store-action{margin-top:4px;}
 .dsh-store-intro{position:relative;overflow:hidden;display:flex;flex-direction:column;gap:10px;padding:22px;border:1px solid var(--dsw-alias-border-l1);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 20%,var(--dsw-alias-border-l1));border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-bg-layer-1);background-image:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,var(--dsw-alias-bg-layer-1)) 0%,var(--dsw-alias-bg-layer-1) 65%);box-shadow:0 12px 32px color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent);}
-.dsh-store-introTitle{margin:0;font-size:18px;font-weight:500;line-height:26px;}
+.dsh-store-introTitle{margin:0;font-size:18px;font-weight:600;line-height:26px;}
 .dsh-store-introBody{margin:0;font-size:14px;line-height:22px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
 .dsh-store-note{margin:0;padding:10px 12px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);}
 .dsh-store-feedActionsRow{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;}
 .dsh-store-context{display:flex;flex-direction:column;gap:6px;padding-top:12px;border-top:0.5px solid var(--dsw-alias-border-l2);min-width:0;}
 .dsh-store-contextText{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere;}
-.dsh-store-featuredSection{display:flex;flex-direction:column;gap:8px;min-width:0;}
-.dsh-store-featuredLabel{font-size:12px;font-weight:600;line-height:18px;letter-spacing:.08em;text-transform:uppercase;color:var(--dsw-alias-brand-primary);}
-.dsh-store-featured{position:relative;overflow:hidden;isolation:isolate;display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:18px;padding:22px;border:1px solid var(--dsw-alias-border-l1);border-color:color-mix(in srgb,var(--dsh-store-accent-a,var(--dsw-alias-brand-primary)) 28%,var(--dsw-alias-border-l1));border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-bg-layer-1);background-image:linear-gradient(135deg,color-mix(in srgb,var(--dsh-store-accent-a,var(--dsw-alias-brand-primary)) 20%,var(--dsw-alias-bg-layer-1)) 0%,color-mix(in srgb,var(--dsh-store-accent-b,var(--dsw-alias-brand-primary)) 8%,var(--dsw-alias-bg-layer-1)) 52%,var(--dsw-alias-bg-layer-1) 78%);box-shadow:0 16px 40px color-mix(in srgb,var(--dsh-store-accent-a,var(--dsw-alias-brand-primary)) 14%,transparent),0 2px 8px color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent);-webkit-backdrop-filter:blur(20px) saturate(140%);backdrop-filter:blur(20px) saturate(140%);}
-.dsh-store-featuredMain{display:flex;flex:1 1 320px;align-items:flex-start;gap:16px;min-width:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;}
-.dsh-store-featuredBody{display:flex;flex:1;flex-direction:column;gap:4px;min-width:0;}
-.dsh-store-featuredTitle{font-size:22px;font-weight:600;line-height:30px;overflow-wrap:anywhere;}
-.dsh-store-featuredDesc{display:-webkit-box;overflow:hidden;margin-top:4px;font-size:14px;line-height:21px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:3;}
-.dsh-store-featured > .dsh-store-action{align-self:center;}
+.dsh-store-sectionTitle{margin:0;font-size:14px;font-weight:600;line-height:20px;}
+.dsh-store-todayBoard{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:stretch;min-width:0;}
+.dsh-store-todayBoard.hasSide{grid-template-columns:minmax(0,1.6fr) minmax(290px,1fr);}
+.dsh-store-todaySide{display:flex;flex-direction:column;gap:14px;min-width:0;}
+.dsh-store-todaySide > .dsh-store-card{flex:1;}
+.dsh-store-todayMore{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px;align-items:stretch;}
+.dsh-store-todayHero{position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;min-width:0;border:1px solid var(--dsw-alias-border-l1);border-color:color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 28%,var(--dsw-alias-border-l1));border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-bg-layer-1);background-image:linear-gradient(135deg,color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 16%,var(--dsw-alias-bg-layer-1)),var(--dsw-alias-bg-layer-1) 65%);box-shadow:0 18px 46px color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 12%,transparent),0 2px 10px color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent);}
+.dsh-store-todayHeroMain{display:grid;flex:1;grid-template-columns:minmax(0,1.06fr) minmax(0,.94fr);align-items:stretch;gap:0;width:100%;min-height:330px;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;}
+.dsh-store-todayHeroContent{display:flex;flex-direction:column;align-items:flex-start;gap:9px;min-width:0;padding:24px 24px 18px;}
+.dsh-store-todayBadges{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+.dsh-store-todayPick{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-size:11px;font-weight:600;line-height:16px;letter-spacing:.02em;}
+.dsh-store-todayHeroTitle{font-size:26px;font-weight:650;line-height:34px;letter-spacing:-.01em;overflow-wrap:anywhere;}
+.dsh-store-todayIdentity{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-width:0;}
+.dsh-store-todayMeta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
+.dsh-store-kicker{font-size:11px;font-weight:700;line-height:16px;letter-spacing:.08em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary);}
+.dsh-store-todayWhat{display:-webkit-box;overflow:hidden;font-size:16px;font-weight:500;line-height:24px;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:3;}
+.dsh-store-todayWhy{display:flex;flex-direction:column;gap:2px;width:100%;padding:9px 11px;border-radius:var(--dsw-radius-md);background:color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 8%,var(--dsw-alias-bg-layer-2));}
+.dsh-store-todayHeroActions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px;padding:12px 24px 16px;border-top:0.5px solid var(--dsw-alias-border-l2);}
+.dsh-store-todayHeroMain > .dsh-store-cardMedia{height:100%;min-height:330px;aspect-ratio:auto;border-radius:0;}
+.dsh-store-todaySide .dsh-store-title{font-size:15px;}
+.dsh-store-detail{display:flex;flex-direction:column;gap:18px;min-width:0;}
 .dsh-store-shader{position:absolute;inset:0;z-index:0;display:block;overflow:hidden;border-radius:inherit;pointer-events:none;}
 .dsh-store-shaderCanvas{position:absolute;inset:0;display:block;width:100%;height:100%;}
 .dsh-store-shaderGlass{position:absolute;inset:0;display:block;background:var(--dsw-alias-bg-layer-1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 64%,transparent);-webkit-backdrop-filter:blur(22px) saturate(155%);backdrop-filter:blur(22px) saturate(155%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--dsw-alias-bg-base) 55%,transparent);}
-.dsh-store-featured > :not(.dsh-store-shader),.dsh-store-feedCard > :not(.dsh-store-shader),.dsh-store-detailHead > :not(.dsh-store-shader){position:relative;z-index:1;}
-.dsh-store-preview{display:block;width:100%;max-height:260px;overflow:hidden;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-2);aspect-ratio:16/9;}
-.dsh-store-previewImg{display:block;width:100%;height:100%;object-fit:cover;object-position:top center;background:var(--dsw-alias-bg-layer-2);}
-.dsh-store-sectionTitle{margin:0;font-size:14px;font-weight:500;line-height:20px;}
-.dsh-store-feedCard{position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;gap:14px;padding:22px;border:1px solid var(--dsw-alias-border-l1);border-color:color-mix(in srgb,var(--dsh-store-accent-a,var(--dsw-alias-brand-primary)) 28%,var(--dsw-alias-border-l1));border-top:3px solid var(--dsw-alias-brand-primary);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-bg-layer-1);background-image:linear-gradient(135deg,color-mix(in srgb,var(--dsh-store-accent-a,var(--dsw-alias-brand-primary)) 18%,var(--dsw-alias-bg-layer-1)) 0%,color-mix(in srgb,var(--dsh-store-accent-b,var(--dsw-alias-brand-primary)) 7%,var(--dsw-alias-bg-layer-1)) 55%,var(--dsw-alias-bg-layer-1) 80%);box-shadow:0 18px 46px color-mix(in srgb,var(--dsh-store-accent-a,var(--dsw-alias-brand-primary)) 14%,transparent),0 2px 10px color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent);}
-.dsh-store-feedMain{display:flex;flex-direction:column;gap:12px;width:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;}
-.dsh-store-feedHead{display:flex;align-items:flex-start;gap:12px;min-width:0;}
-.dsh-store-feedTitleWrap{display:flex;flex:1;flex-direction:column;gap:2px;min-width:0;}
-.dsh-store-feedTitle{font-size:20px;font-weight:500;line-height:28px;overflow-wrap:anywhere;}
-.dsh-store-kicker{display:block;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);}
-.dsh-store-what{display:block;font-size:18px;font-weight:500;line-height:26px;overflow-wrap:anywhere;}
-.dsh-store-why{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-2);}
-.dsh-store-whyLabel{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);}
-.dsh-store-whyText{font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
-.dsh-store-feedActions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
-.dsh-store-back{display:inline-flex;align-items:center;align-self:flex-start;gap:4px;padding:2px 0;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;}
-.dsh-store-back:hover{color:var(--dsw-alias-label-primary);}
-.dsh-store-detail{display:flex;flex-direction:column;gap:16px;min-width:0;}
-.dsh-store-detailHead{position:relative;overflow:hidden;isolation:isolate;display:flex;align-items:flex-start;gap:16px;min-width:0;padding:20px;border:1px solid var(--dsw-alias-border-l1);border-color:color-mix(in srgb,var(--dsh-store-accent-a,var(--dsw-alias-brand-primary)) 28%,var(--dsw-alias-border-l1));border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-bg-layer-1);background-image:linear-gradient(135deg,color-mix(in srgb,var(--dsh-store-accent-a,var(--dsw-alias-brand-primary)) 18%,var(--dsw-alias-bg-layer-1)) 0%,var(--dsw-alias-bg-layer-1) 65%);box-shadow:0 16px 40px color-mix(in srgb,var(--dsh-store-accent-a,var(--dsw-alias-brand-primary)) 12%,transparent);}
-.dsh-store-detailHeadText{display:flex;flex:1;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;}
-.dsh-store-detailTitle{margin:0;font-size:24px;font-weight:600;line-height:32px;overflow-wrap:anywhere;}
+.dsh-store-todayHero > :not(.dsh-store-shader),.dsh-store-detailHead > :not(.dsh-store-shader){position:relative;z-index:1;}
+.dsh-store-detailHead{position:relative;overflow:hidden;isolation:isolate;display:flex;align-items:flex-start;gap:16px;min-width:0;padding:20px;border:1px solid var(--dsw-alias-border-l1);border-color:color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 28%,var(--dsw-alias-border-l1));border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-bg-layer-1);background-image:linear-gradient(135deg,color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 18%,var(--dsw-alias-bg-layer-1)) 0%,var(--dsw-alias-bg-layer-1) 65%);box-shadow:0 16px 40px color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 12%,transparent);}
+.dsh-store-detail > .dsh-store-detailHead > .dsh-store-action{margin-left:auto;}
+.dsh-store-detailHeadText{display:flex;flex:1;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;}
+.dsh-store-detailTitle{margin:0;font-size:24px;font-weight:650;line-height:32px;letter-spacing:-.01em;overflow-wrap:anywhere;}
+.dsh-store-detailIdentity{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-width:0;}
+.dsh-store-detailMeta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
 .dsh-store-detailDescription{margin:0;font-size:14px;line-height:22px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
 .dsh-store-detailBody,.dsh-store-detailWhat{margin:0;font-size:14px;line-height:22px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
 .dsh-store-detailWhat{font-size:16px;line-height:24px;color:var(--dsw-alias-label-primary);}
-.dsh-store-detailSection{display:flex;flex-direction:column;gap:6px;}
+.dsh-store-detailSection{display:flex;flex-direction:column;gap:6px;min-width:0;}
+.dsh-store-readmeSection{padding-top:14px;border-top:0.5px solid var(--dsw-alias-border-l2);}
 .dsh-store-gallerySection{display:flex;flex-direction:column;gap:8px;min-width:0;}
-.dsh-store-gallery{display:flex;gap:12px;overflow-x:auto;padding:2px 2px 8px;scroll-snap-type:x proximity;}
+.dsh-store-gallery{display:flex;gap:12px;overflow-x:auto;padding:2px 2px 8px;scroll-snap-type:x proximity;scrollbar-width:thin;}
 .dsh-store-galleryItem{flex:0 0 auto;margin:0;min-width:0;scroll-snap-align:start;}
 .dsh-store-galleryImg{display:block;max-width:min(420px,70vw);max-height:260px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-2);}
+.dsh-store-md{display:flex;flex-direction:column;gap:10px;min-width:0;max-width:920px;font-size:14px;line-height:22px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
+.dsh-store-mdP{margin:0;}
+.dsh-store-mdHeading{margin:8px 0 0;font-weight:650;line-height:1.35;color:var(--dsw-alias-label-primary);}
+.dsh-store-mdH1,.dsh-store-mdH2{font-size:19px;}
+.dsh-store-mdH3,.dsh-store-mdH4{font-size:16px;}
+.dsh-store-mdH5,.dsh-store-mdH6{font-size:14px;}
+.dsh-store-mdList{display:flex;flex-direction:column;gap:4px;margin:0;padding-left:20px;}
+.dsh-store-mdQuote{margin:0;padding:8px 12px;border-left:3px solid var(--dsh-store-tone-a,var(--dsw-alias-brand-primary));border-radius:0 var(--dsw-radius-md) var(--dsw-radius-md) 0;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);}
+.dsh-store-mdRule{margin:4px 0;border:0;border-top:0.5px solid var(--dsw-alias-border-l2);}
+.dsh-store-mdPre{margin:0;padding:12px;overflow-x:auto;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);font-size:12px;line-height:19px;}
+.dsh-store-mdPre code{padding:0;border-radius:0;background:transparent;font-size:inherit;white-space:pre;}
+.dsh-store-mdCode{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em;padding:1px 4px;border-radius:4px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);}
+.dsh-store-mdLink{color:var(--dsw-alias-link);text-decoration:none;overflow-wrap:anywhere;}
+.dsh-store-mdLink:hover{text-decoration:underline;}
+.dsh-store-md strong{font-weight:650;color:var(--dsw-alias-label-primary);}
+.dsh-store-mdSkeleton{display:flex;flex-direction:column;gap:8px;}
+.dsh-store-mdSkeleton span{display:block;height:12px;border-radius:6px;background:linear-gradient(100deg,var(--dsw-alias-bg-layer-2) 28%,color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,var(--dsw-alias-bg-layer-2)) 50%,var(--dsw-alias-bg-layer-2) 72%);background-size:200% 100%;animation:dsh-store-shimmer 1.4s linear infinite;}
+.dsh-store-mdSkeleton span:nth-child(1){width:88%;}
+.dsh-store-mdSkeleton span:nth-child(2){width:72%;}
+.dsh-store-mdSkeleton span:nth-child(3){width:80%;}
 .dsh-store-facts{display:flex;flex-direction:column;margin:0;}
 .dsh-store-fact{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:42px;padding:8px 2px;border-bottom:0.5px solid var(--dsw-alias-border-l2);}
 .dsh-store-fact dt{flex:none;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);}
 .dsh-store-fact dd{min-width:0;margin:0;font-size:13px;line-height:20px;text-align:end;overflow-wrap:anywhere;}
 .dsh-store-link{color:var(--dsw-alias-link);text-decoration:none;overflow-wrap:anywhere;}
 .dsh-store-link:hover{text-decoration:underline;}
-@media (prefers-reduced-motion:reduce){.dsh-store-spinner{animation:none;}.dsh-store-switchBtn,.dsh-store-card,.dsh-store-categoryChip,.dsh-store-action{transition:none;}}
+.dsh-store-dialog{width:min(520px,calc(100vw - 32px));max-width:none;margin:auto;padding:0;border:0;border-radius:var(--dsw-radius-xl);background:transparent;color:var(--dsw-alias-label-primary);box-shadow:0 30px 80px rgba(0,0,0,.35);}
+.dsh-store-dialog::backdrop{background:rgba(10,12,20,.52);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);}
+.dsh-store-dialogCard{display:flex;flex-direction:column;gap:12px;padding:22px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 22%,var(--dsw-alias-border-l1));border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-bg-layer-1);background-image:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,var(--dsw-alias-bg-layer-1)),var(--dsw-alias-bg-layer-1) 60%);}
+.dsh-store-dialogHead{display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.dsh-store-dialogTitle{margin:0;font-size:18px;font-weight:600;line-height:26px;}
+.dsh-store-dialogClose{display:inline-flex;flex:none;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:20px;line-height:1;cursor:pointer;}
+.dsh-store-dialogClose:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);}
+.dsh-store-dialogLead{margin:0;font-size:17px;font-weight:600;line-height:24px;overflow-wrap:anywhere;}
+.dsh-store-dialogPackage{margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
+.dsh-store-dialogMeta{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);}
+.dsh-store-dialogNote{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
+.dsh-store-dialogSource{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);min-width:0;}
+.dsh-store-dialogSourceLabel{font-size:11px;font-weight:600;line-height:16px;letter-spacing:.05em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary);}
+.dsh-store-dialogSpec{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
+.dsh-store-dialogActions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:4px;}
+.dsh-store-dialogBusy{display:flex;align-items:center;gap:8px;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);}
+.dsh-store-dialogDone{display:flex;align-items:center;gap:8px;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);}
+.dsh-store-dialogCheck{display:inline-flex;flex:none;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:color-mix(in srgb,var(--dsw-alias-state-success-primary,#2f9e5b) 18%,transparent);color:var(--dsw-alias-state-success-primary,#2f9e5b);font-size:14px;font-weight:700;line-height:1;}
+.dsh-store-dialogScripts{margin:0;padding:8px 12px 8px 26px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);font-size:12px;line-height:19px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
+@media (prefers-reduced-motion:reduce){.dsh-store-spinner,.dsh-store-mediaSkeleton,.dsh-store-mdSkeleton span{animation:none;}.dsh-store-switchBtn,.dsh-store-card,.dsh-store-categoryChip,.dsh-store-action{transition:none;}}
+@media (max-width:900px){
+  .dsh-store-todayBoard.hasSide{grid-template-columns:minmax(0,1fr);}
+  .dsh-store-todaySide{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));}
+  .dsh-store-todaySide > .dsh-store-card{height:auto;}
+  .dsh-store-todayHeroMain{grid-template-columns:minmax(0,1fr);}
+  .dsh-store-todayHeroMain > .dsh-store-cardMedia{order:-1;min-height:220px;max-height:300px;}
+  .dsh-store-todayHeroContent{padding:20px 20px 16px;}
+  .dsh-store-todayHeroTitle{font-size:23px;line-height:31px;}
+  .dsh-store-todayHeroActions{padding:12px 20px 16px;}
+}
 @media (max-width:600px){
-  .dsh-store-select{max-width:100%;}
+  .dsh-store-page{padding:16px 14px 36px;gap:14px;}
+  .dsh-store-pageMark{width:34px;height:34px;border-radius:12px;}
+  .dsh-store-pageTitle{font-size:22px;line-height:30px;}
   .dsh-store-switch{align-self:stretch;}
   .dsh-store-switchBtn{flex:1 0 auto;}
+  .dsh-store-select{max-width:100%;}
   .dsh-store-libraryHeader{gap:8px;}
   .dsh-store-categoryBar{flex-basis:100%;}
   .dsh-store-controls{margin-left:0;}
-  .dsh-store-search{flex-basis:100%;}
-  .dsh-store-feedCard{padding:16px;}
-  .dsh-store-preview{max-height:200px;}
-  .dsh-store-feedTitle{font-size:18px;line-height:26px;}
-  .dsh-store-what{font-size:16px;line-height:24px;}
-  .dsh-store-featured{padding:16px;}
-  .dsh-store-featuredTitle{font-size:20px;line-height:28px;}
+  .dsh-store-search{flex-basis:100%;min-width:0;}
+  .dsh-store-grid{grid-template-columns:minmax(0,1fr);gap:12px;}
+  .dsh-store-todaySide{grid-template-columns:minmax(0,1fr);}
+  .dsh-store-todayMore{grid-template-columns:minmax(0,1fr);gap:12px;}
+  .dsh-store-todayHeroMain{min-height:0;}
+  .dsh-store-todayHeroMain > .dsh-store-cardMedia{min-height:190px;max-height:240px;}
+  .dsh-store-todayHeroContent{padding:16px 16px 14px;}
+  .dsh-store-todayHeroTitle{font-size:21px;line-height:29px;}
+  .dsh-store-todayWhat{font-size:15px;line-height:22px;}
+  .dsh-store-todayHeroActions{padding:10px 16px 14px;}
   .dsh-store-detailHead{flex-wrap:wrap;padding:16px;}
   .dsh-store-detailHead .dsh-store-action{margin-left:auto;}
+  .dsh-store-detailTitle{font-size:21px;line-height:29px;}
+  .dsh-store-dialogCard{padding:18px;}
+  .dsh-store-dialog{width:min(520px,calc(100vw - 24px));}
+}
+
+/* Side-panel and responsive layout overrides. */
+.dsh-store-page{container-type:inline-size;container-name:dsh-store;min-width:0;}
+.dsh-store-page.is-panel{width:100%;max-width:none;height:100%;max-height:100%;min-height:0;margin:0;padding:16px 16px 32px;gap:14px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;box-sizing:border-box;}
+.dsh-store-page.is-page{width:100%;height:100%;max-height:100%;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;box-sizing:border-box;}
+.dsh-store-page.is-panel .dsh-store-root{gap:14px;}
+.dsh-store-page.is-tab{width:100%;max-width:none;min-width:0;min-height:0;}
+.dsh-store-switch{flex-wrap:wrap;overflow:visible;border-radius:18px;}
+.dsh-store-switchBtn{min-width:0;}
+.dsh-store-categoryBar{flex-wrap:wrap;overflow:visible;}
+.dsh-store-search{min-width:0;flex:1 1 220px;}
+.dsh-store-controls{flex-wrap:wrap;}
+.dsh-store-grid{grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));}
+.dsh-store-todayMore{grid-template-columns:repeat(auto-fill,minmax(min(270px,100%),1fr));}
+.dsh-store-todayBoard.hasSide{grid-template-columns:minmax(0,1.6fr) minmax(min(290px,100%),1fr);}
+.dsh-store-feedActionsRow{justify-content:flex-start;align-items:center;}
+.dsh-store-desc{-webkit-line-clamp:3;}
+.dsh-store-todayHeroMain{display:flex;align-items:stretch;gap:0;min-height:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;width:100%;}
+.dsh-store-todayHeroContent{flex:1 1 52%;min-width:0;}
+.dsh-store-todayHeroMain > .dsh-store-cardMedia{flex:1 1 48%;width:auto;min-width:0;min-height:300px;height:auto;align-self:stretch;aspect-ratio:auto;border-radius:0;}
+.dsh-store-todayHeroMain > .dsh-store-cardMedia{background:linear-gradient(145deg,color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 24%,var(--dsw-alias-bg-layer-2)),color-mix(in srgb,var(--dsh-store-tone-b,#8b5cf6) 16%,var(--dsw-alias-bg-layer-2)));}
+.dsh-store-mediaBackdrop{position:absolute;inset:-24px;z-index:0;display:block;background-position:center;background-size:cover;filter:blur(24px) saturate(1.2);opacity:.86;transform:scale(1.06);}
+.dsh-store-todayHeroMain > .dsh-store-cardMedia .dsh-store-mediaImg{position:relative;z-index:1;object-fit:contain;object-position:center;padding:10px;}
+.dsh-store-todayHeroMain > .dsh-store-cardMedia .dsh-store-mediaSkeleton{position:relative;z-index:1;}
+.dsh-store-todaySide > .dsh-store-card{height:auto;}
+.dsh-store-rankBadge{position:static;top:auto;left:auto;z-index:auto;flex:none;min-width:30px;height:24px;padding:0 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:700;line-height:16px;-webkit-backdrop-filter:none;backdrop-filter:none;}
+.dsh-store-toggle{display:inline-flex;flex:none;align-items:center;gap:7px;height:32px;padding:0 11px 0 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:18px;white-space:nowrap;cursor:pointer;transition:background .16s ease,border-color .16s ease,color .16s ease;}
+.dsh-store-toggle:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l3);}
+.dsh-store-toggle[aria-pressed="true"]{color:var(--dsw-alias-label-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 34%,var(--dsw-alias-border-l2));}
+.dsh-store-toggleTrack{position:relative;display:inline-block;flex:none;width:26px;height:16px;border-radius:999px;background:var(--dsw-alias-border-l3);transition:background .16s ease;}
+.dsh-store-toggleThumb{position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--dsw-alias-bg-base,#fff);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .16s ease;}
+.dsh-store-toggle[aria-pressed="true"] .dsh-store-toggleTrack{background:var(--dsw-alias-brand-primary);}
+.dsh-store-toggle[aria-pressed="true"] .dsh-store-toggleThumb{transform:translateX(10px);}
+.dsh-store-toggleLabel{overflow:hidden;text-overflow:ellipsis;}
+.dsh-store-tabIcon{display:block;flex:none;}
+.dsh-store-detailHead{flex-wrap:wrap;}
+.dsh-store-detailHead > .dsh-store-action{margin-left:auto;}
+.dsh-store-sourceLinks{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
+.dsh-store-sourceLink{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 11px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:12px;font-weight:500;line-height:18px;text-decoration:none;transition:background .16s ease,border-color .16s ease;}
+.dsh-store-sourceLink:hover{background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-border-l3);text-decoration:none;}
+.dsh-store-sourceHost{font-size:11px;font-weight:400;line-height:16px;color:var(--dsw-alias-label-tertiary);}
+.dsh-store-sourceArrow{font-size:12px;line-height:16px;color:var(--dsw-alias-label-tertiary);}
+.dsh-store-compatNotice{border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary,#ef4444) 26%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#ef4444) 7%,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary);}
+.dsh-store-factsSection{padding-top:12px;border-top:0.5px solid var(--dsw-alias-border-l2);}
+.dsh-store-readmeSection > *{max-width:100%;}
+.dsh-store-readmeSource{display:flex;align-items:center;gap:6px;margin:0 0 2px;font-size:11px;font-weight:700;line-height:16px;letter-spacing:.06em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary);}
+.dsh-store-readmeSource::before{content:'';flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsh-store-tone-a,var(--dsw-alias-brand-primary));}
+.dsh-store-mdImg{display:block;width:auto;max-width:100%;height:auto;margin:6px 0;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-2);}
+.dsh-store-mdBadge{display:inline-block;width:auto;height:20px;max-width:100%;margin:0 2px;vertical-align:middle;}
+.dsh-store-mdInlineImg{display:inline-block;width:auto;max-width:100%;height:auto;max-height:160px;margin:2px 4px 2px 0;vertical-align:middle;border-radius:6px;}
+.dsh-store-mdImageLink{display:inline-block;max-width:100%;text-decoration:none;}
+.dsh-store-mdImageLink.is-badge{display:inline-flex;align-items:center;vertical-align:middle;}
+.dsh-store-mdImageLink:hover{text-decoration:none;}
+.dsh-store-mdTableWrap{max-width:100%;overflow-x:auto;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1);}
+.dsh-store-mdTable{width:100%;border-collapse:collapse;font-size:13px;line-height:20px;}
+.dsh-store-mdTable th,.dsh-store-mdTable td{padding:8px 10px;border-bottom:0.5px solid var(--dsw-alias-border-l2);text-align:left;vertical-align:top;overflow-wrap:anywhere;}
+.dsh-store-mdTable th{font-weight:600;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);}
+.dsh-store-mdTable tr:last-child td{border-bottom:0;}
+.dsh-store-mdTable img{max-width:100%;height:auto;}
+.dsh-store-mdDetails{margin:2px 0;padding:8px 12px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);}
+.dsh-store-mdSummary{cursor:pointer;font-weight:600;color:var(--dsw-alias-label-primary);}
+.dsh-store-mdDetailsBody{display:flex;flex-direction:column;gap:10px;margin-top:8px;min-width:0;}
+.dsh-store-md{border:0;background:transparent;}
+.dsh-store-mdSkeleton span{animation-duration:1.4s;}
+.dsh-store-sidebarAction{flex:none;}
+.dsh-store-featureImage{max-width:100%;height:auto;}
+.dsh-store-md p,.dsh-store-md li{overflow-wrap:anywhere;}
+@container dsh-store (max-width:900px){
+  .dsh-store-todayBoard.hasSide{grid-template-columns:minmax(0,1fr);}
+  .dsh-store-todaySide{display:block;}
+  .dsh-store-todayHeroMain{flex-direction:column;}
+  .dsh-store-todayHeroMain > .dsh-store-cardMedia{order:-1;flex:none;width:100%;min-height:210px;max-height:300px;}
+  .dsh-store-todayHeroContent{flex:none;padding:20px 20px 16px;}
+  .dsh-store-todayHeroTitle{font-size:23px;line-height:31px;}
+  .dsh-store-todayHeroActions{padding:12px 20px 16px;}
+  .dsh-store-detailHead{padding:18px;}
+}
+@container dsh-store (max-width:560px){
+  .dsh-store-pageHead{padding-top:0;}
+  .dsh-store-pageMark{width:34px;height:34px;border-radius:12px;}
+  .dsh-store-pageTitle{font-size:22px;line-height:30px;}
+  .dsh-store-pageSubtitle{font-size:12px;line-height:18px;}
+  .dsh-store-switch{align-self:stretch;width:100%;border-radius:16px;}
+  .dsh-store-switchBtn{flex:1 1 42%;}
+  .dsh-store-select{max-width:100%;}
+  .dsh-store-libraryHeader{gap:8px;}
+  .dsh-store-categoryBar{flex-basis:100%;}
+  .dsh-store-controls{margin-left:0;width:100%;}
+  .dsh-store-search{flex-basis:100%;}
+  .dsh-store-grid{grid-template-columns:minmax(0,1fr);gap:12px;}
+  .dsh-store-todaySide{grid-template-columns:minmax(0,1fr);}
+  .dsh-store-todayMore{grid-template-columns:minmax(0,1fr);gap:12px;}
+  .dsh-store-todayHeroMain > .dsh-store-cardMedia{min-height:190px;max-height:240px;}
+  .dsh-store-todayHeroContent{padding:16px 16px 14px;}
+  .dsh-store-todayHeroTitle{font-size:21px;line-height:29px;}
+  .dsh-store-todayWhat{font-size:15px;line-height:22px;}
+  .dsh-store-todayHeroActions{padding:10px 16px 14px;}
+  .dsh-store-detailHead{padding:16px;}
+  .dsh-store-detailTitle{font-size:21px;line-height:29px;}
+  .dsh-store-feedActionsRow .dsh-store-grow{display:none;}
+  .dsh-store-dialogCard{padding:18px;}
+  .dsh-store-detailDescription{font-size:13px;line-height:20px;}
+  .dsh-store-sourceLink{height:30px;}
 }
 `;
 
     function apply(ctx) {
       ctx.effect(() => ctx.locale.register(NS, STRINGS), 'dsh-store: dictionaries');
       const t = ctx.locale.bind(NS);
+      const STORE_PANEL_ID = 'dsh-store';
+      const SIDEBAR_TAB_ID = 'dsh-store';
+      const SIDEBAR_TAB_KIND = 'dsh-store';
+
       function RegisteredStore(props) {
-        return h(StoreView, { ...props, ctx });
+        return h(StoreView, {
+          ...props,
+          t: typeof props.t === 'function' ? props.t : t,
+          ctx,
+          host: 'tab',
+        });
       }
+
+      function SidebarStorePanel(props) {
+        return h(StoreView, {
+          ...props,
+          t,
+          ctx,
+          host: 'panel',
+        });
+      }
+
+      function StoreMain(props) {
+        const [ready, setReady] = useState(false);
+        useEffect(() => {
+          const timer = setTimeout(() => setReady(true), 160);
+          return () => clearTimeout(timer);
+        }, []);
+        if (!ready) return null;
+        return h(StoreView, {
+          ...props,
+          t: typeof props.t === 'function' ? props.t : t,
+          ctx,
+          host: 'page',
+        });
+      }
+
       ctx.slots.inject('plugins.tab', () => ctx.slots.register({
         name: 'plugins.tab',
         id: 'store',
@@ -1801,10 +3257,187 @@ window.__ModuleLoader__.load({
         label: () => t('title'),
         locale: NS,
       }, RegisteredStore));
+
+      ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+        name: 'sidebar.panellist',
+        id: STORE_PANEL_ID,
+        order: 30,
+        label: () => t('panelLabel'),
+        locale: NS,
+      }, StorePanelIcon));
+
+      ctx.slots.inject('main', () => ctx.slots.register({
+        name: 'main',
+        key: STORE_PANEL_ID,
+        locale: NS,
+      }, StoreMain));
+
+      // The sidebar row is the obvious entry. On Hosts that have the right sidebar, selecting it
+      // opens the Store beside the conversation instead of replacing the whole window. Older
+      // Hosts, or a Host with no Session selected, fall back to the full Store page.
+      ctx.effect(() => {
+        if (typeof ctx.inject !== 'function') return undefined;
+        const setup = layout => {
+        const info = layout === undefined || layout === null ? undefined : layout.panelInfo;
+        if (info === undefined || info === null || typeof info.subscribe !== 'function' || typeof info.getSnapshot !== 'function') return undefined;
+        let disposed = false;
+        let redirecting = false;
+        let fallbackPending = false;
+        let timer = null;
+        const readActive = () => {
+          try {
+            const active = info.getSnapshot().activePanelId;
+            return active === undefined ? null : active;
+          } catch {
+            return null;
+          }
+        };
+        const sidebarRight = () => (typeof ctx.get === 'function' ? ctx.get('sidebarRight') : undefined);
+        const tryOpen = () => {
+          const right = sidebarRight();
+          if (right === undefined || right === null || typeof right.openTab !== 'function') return false;
+          try {
+            right.openTab(SIDEBAR_TAB_KIND);
+            return true;
+          } catch {
+            return false;
+          }
+        };
+        const onPanel = () => {
+          if (disposed) return;
+          const active = readActive();
+          if (active === STORE_PANEL_ID) {
+            if (fallbackPending) {
+              fallbackPending = false;
+              redirecting = false;
+              return;
+            }
+            if (redirecting || typeof layout.selectPanel !== 'function') return;
+            const right = sidebarRight();
+            if (right === undefined || right === null || typeof right.openTab !== 'function') return;
+            redirecting = true;
+            try {
+              layout.selectPanel(null);
+            } catch {
+              redirecting = false;
+              return;
+            }
+            let attempts = 3;
+            const attemptOpen = () => {
+              timer = null;
+              if (disposed || !redirecting) return;
+              if (readActive() !== null) {
+                redirecting = false;
+                return;
+              }
+              if (tryOpen()) {
+                redirecting = false;
+                return;
+              }
+              attempts -= 1;
+              if (attempts > 0) {
+                timer = setTimeout(attemptOpen, 160);
+                return;
+              }
+              redirecting = false;
+              fallbackPending = true;
+              try {
+                layout.selectPanel(STORE_PANEL_ID);
+              } catch {
+                fallbackPending = false;
+              }
+            };
+            timer = setTimeout(attemptOpen, 140);
+            return;
+          }
+          if (redirecting) {
+            if (active === null) return;
+            redirecting = false;
+            if (timer !== null) {
+              clearTimeout(timer);
+              timer = null;
+            }
+            return;
+          }
+          fallbackPending = false;
+          if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+          }
+        };
+        const unsubscribe = info.subscribe(onPanel);
+        onPanel();
+        return () => {
+          disposed = true;
+          if (timer !== null) clearTimeout(timer);
+          if (typeof unsubscribe === 'function') unsubscribe();
+        };
+        };
+        const injected = ctx.inject(['layout'], layoutCtx => setup(
+          layoutCtx !== undefined && layoutCtx !== null && layoutCtx.layout !== undefined
+            ? layoutCtx.layout
+            : (typeof ctx.get === 'function' ? ctx.get('layout') : undefined),
+        ));
+        return () => {
+          if (injected !== undefined && injected !== null && typeof injected.dispose === 'function') injected.dispose();
+        };
+      }, 'dsh-store: sidebar panel navigation');
+
+      ctx.effect(() => {
+        if (typeof ctx.inject !== 'function') return undefined;
+        const injected = ctx.inject(['sidebarRightTabs'], rightCtx => {
+          const disposers = [];
+          const track = disposer => {
+            if (typeof disposer === 'function') disposers.push(disposer);
+          };
+          try {
+            const registry = rightCtx.sidebarRightTabs;
+            if (registry === undefined || registry === null || typeof registry.register !== 'function') return undefined;
+            track(registry.register({
+              id: SIDEBAR_TAB_ID,
+              kind: SIDEBAR_TAB_KIND,
+              title: () => t('panelLabel'),
+              guide: [{
+                id: 'store',
+                order: 30,
+                title: () => t('panelLabel'),
+                description: () => t('sidebarGuideDescription'),
+                icon: StorePanelIcon,
+              }],
+            }));
+            track(rightCtx.slots.inject('sidebar.right.pane.tab', () => rightCtx.slots.register({
+              name: 'sidebar.right.pane.tab',
+              key: SIDEBAR_TAB_ID,
+              locale: NS,
+            }, SidebarStorePanel)));
+          } catch {
+            for (const dispose of disposers) {
+              try {
+                dispose();
+              } catch {
+                // The registration may already be gone.
+              }
+            }
+            return undefined;
+          }
+          return () => {
+            for (const dispose of disposers) {
+              try {
+                dispose();
+              } catch {
+                // The registration may already be gone.
+              }
+            }
+          };
+        });
+        return () => {
+          if (injected !== undefined && injected !== null && typeof injected.dispose === 'function') injected.dispose();
+        };
+      }, 'dsh-store: right sidebar tab');
     }
 
     return {
-      inject: ['slots', 'locale', 'remote', 'remote.pluginMarket'],
+      inject: ['slots', 'locale', 'remote', 'remote.pluginMarket', 'remote.pluginManager'],
       apply,
     };
   },

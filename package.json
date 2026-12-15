@@ -1,7 +1,7 @@
 {
   "name": "@Arthur0724/dsh-store",
-  "version": "0.2.0",
-  "description": "An App Store-style storefront for DSH plugins with Today, Games, Apps, and Search, category filters, previews, and glass surfaces.",
+  "version": "0.3.0",
+  "description": "An App Store-inspired DSH plugin storefront with Today, Top, Library, and Search, README previews, full plugin details, sidebar access, and semantic colour.",
   "type": "module",
   "license": "MIT",
   "author": "Arthur0724",
@@ -17,7 +17,8 @@
     "dsh",
     "dsh-plugin",
     "plugin-store",
-    "marketplace"
+    "marketplace",
+    "sidebar"
   ],
   "scripts": {
     "check": "node --check index.js && node --check client.js"
@@ -51,8 +52,17 @@
       "inject": [
         "@deepseek-ai/dsh-api-remotes",
         "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-plugin-manager"
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
       ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.1"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-client-ui-primitives": {
+      "optional": true
     }
   }
 }

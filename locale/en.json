@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Plugin store",
-    "description": "Adds an App Store-style Store tab under Plugins with Today, Games, Apps, and Search, category sub-navigation, previews, glass/shader surfaces, and an opt-in personalized Today feed. While personalization is on, it sends shortened excerpts of recent session messages to your configured model to build a work profile and rank plugins; it reads sessions only then. Requires the Custom plugin indexes bundle with at least one index source."
+    "description": "Adds an App Store-inspired plugin storefront with Today, Top, Library, and Search. Open it from the Plugin Store sidebar row beside the chat (or under Plugins → Store). Cards load README previews, hide unavailable plugins by default, and open a full detail view that follows the plugin's source-code link to render its README. Today's optional For you feed sends shortened excerpts of recent session messages to your configured model to build a work profile and rank plugins; it reads sessions only while enabled. Requires the Custom plugin indexes bundle with at least one index source."
   }
 }

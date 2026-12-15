@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0 — 2026-12-15
+
+- Replaced **Games** and **Apps** with **Top** and **Library**, kept **Today** and **Search**, and added a multi-card Today board: a large hero recommendation, a side recommendation, further picks, and **Show more picks**.
+- Restored an obvious **Plugin Store** row in the left sidebar. Selecting it opens the Store in the right-sidebar panel beside the conversation; older Hosts and Hosts without a live Session fall back to the full Store page. The **Plugins → Store** tab remains.
+- Added README screenshot previews to cards and a full README detail view. Opening a card follows the plugin's source-code link (for example its GitHub repository) and renders the repository README with images, tables, links, and code. If the source site cannot be read, the Host's detail document is used.
+- Added a Host README route (`POST /api/dsh-store/readme`) that reads GitHub READMEs, resolves relative images and links, and maps relative images to the jsDelivr CDN for display.
+- Use the built-in DSH Markdown document renderer when available, with a bundled safe Markdown renderer as fallback.
+- Removed the "Preview unavailable" placeholder. Cards without a preview drop the preview section entirely; the Today hero uses a blurred category-coloured backdrop behind a contained screenshot.
+- Added a persisted **Hide unavailable** toggle, on by default, to Today, Top, Library, and Search, with a hidden-count status line. Installed and built-in entries remain visible.
+- Made colour semantic: category tones drive card washes, previews, category chips, badges, and shaders; install/update/incompatible states use status colours; Top ranks use gold, silver, and bronze.
+- Title parsing now strips `@author/` and repository-owner prefixes from the main title, keeps the package name underneath, and removes author rows so the plugin spotlight stays on the plugin itself.
+- Fixed narrow-window and side-panel layout: wrapping tab and category rows, container-query breakpoints, safer grid minimums, and an independent scroll container for the side panel and full-page fallback.
+- Fixed the custom install dialog to use the Host's `installBundle` options, handle Remote-wrapped and legacy `ChangeResult` failures, approval of pending build scripts, cancellation, and restart notices.
+- Backward-compatible structure: the Plugins tab, existing storage keys, For you endpoint, and full-page Store remain; the right-sidebar and built-in Markdown features are optional and fall back cleanly.
+
 ## 0.2.0 — 2026-12-15
 
 - Restructured the Store around App Store-style navigation: **Today**, **Games**, **Apps**, and **Search**.
