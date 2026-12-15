@@ -152,6 +152,9 @@ window.__ModuleLoader__.load({
         installProgressLabel: 'Download progress',
         installDismissAction: 'Dismiss',
         installUnknownNote: 'The install may have finished, or the Host restarted. Check the Plugins page before retrying.',
+        installNpmFallbackNote: 'Git source could not be prepared; using the published npm package {spec}.',
+        installNpmFallbackDoneNote: 'Installed from the published npm package {spec} because the Git source could not be prepared.',
+        installNpmFallbackFailedNote: 'Git source could not be prepared, and the npm fallback {spec} also failed.',
         durationSeconds: '{seconds}s',
         durationMinutes: '{minutes}m {seconds}s',
       },
@@ -271,6 +274,9 @@ window.__ModuleLoader__.load({
         installProgressLabel: '下载进度',
         installDismissAction: '关闭',
         installUnknownNote: '安装可能已完成，或 Host 已重启。重试前请先检查“插件”页。',
+        installNpmFallbackNote: 'Git 源码无法准备，改用已发布的 npm 软件包 {spec}。',
+        installNpmFallbackDoneNote: 'Git 源码无法准备，已从已发布的 npm 软件包 {spec} 安装。',
+        installNpmFallbackFailedNote: 'Git 源码无法准备，npm 备用软件包 {spec} 也安装失败。',
         durationSeconds: '{seconds} 秒',
         durationMinutes: '{minutes} 分 {seconds} 秒',
       },
@@ -1876,6 +1882,7 @@ window.__ModuleLoader__.load({
             registry: version.install.registry,
             title,
             version: version.version,
+            sourceType: version.source?.type,
           });
         }
       };
@@ -2193,17 +2200,76 @@ window.__ModuleLoader__.load({
       return installTaskState.tasks.find(task => task.name === name && INSTALL_UNSETTLED_STATUSES.has(task.status));
     }
 
+    const INSTALL_SOURCE_FAILURE = /(?:dist-ready|source install without dist|install the published package|published package instead of the git source|ERR_PNPM_PREPARE_PACKAGE|ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED|Failed to prepare git-hosted package)/iu;
+
+    function installSourceTypeOf(declared, spec) {
+      if (declared === 'git' || declared === 'npm') return declared;
+      if (typeof declared === 'string' && declared !== '') return declared;
+      if (typeof spec !== 'string' || spec === '') return '';
+      if (/^(?:git\+|github:|git@|ssh:\/\/|https?:\/\/|file:)/iu.test(spec)) return 'git';
+      return 'npm';
+    }
+
+    function isGitSourceTask(task) {
+      return (task.sourceType || installSourceTypeOf('', task.spec)) === 'git';
+    }
+
+    function npmFallbackSpecForTask(task) {
+      if (typeof task.name !== 'string' || task.name === '') return '';
+      if (typeof task.version === 'string' && task.version !== '') return `${task.name}@${task.version}`;
+      return task.name;
+    }
+
+    function startNpmFallbackIfNeeded(task, diagnostic) {
+      if (task.fallbackAttempted || task.npmFallback) return false;
+      if (!isGitSourceTask(task)) return false;
+      const failure = stripTerminalCodes(diagnostic);
+      if (!INSTALL_SOURCE_FAILURE.test(failure)) return false;
+      const fallbackSpec = npmFallbackSpecForTask(task);
+      if (fallbackSpec === '' || fallbackSpec === task.spec) return false;
+      installLogBuffers.delete(task.id);
+      task.fallbackAttempted = true;
+      task.npmFallback = true;
+      task.sourceType = 'npm';
+      task.spec = fallbackSpec;
+      task.requestId = '';
+      task.status = 'queued';
+      task.stage = 'queued';
+      task.progress = 0;
+      task.indeterminate = false;
+      task.packagesTotal = 0;
+      task.packagesAdded = 0;
+      task.packagesDownloaded = 0;
+      task.building = false;
+      task.lastLog = '';
+      task.error = '';
+      task.errorCode = '';
+      task.pendingBuilds = [];
+      task.approvedBuilds = [];
+      task.restartRequired = false;
+      task.cancelling = false;
+      task.startedAt = 0;
+      task.updatedAt = Date.now();
+      persistInstallTasks();
+      emitInstallTasks();
+      return true;
+    }
+
     function makeInstallTask(request) {
       const source = request !== null && typeof request === 'object' ? request : {};
       const name = typeof source.name === 'string' ? source.name : '';
       const title = typeof source.title === 'string' && source.title !== '' ? source.title : name;
+      const spec = typeof source.spec === 'string' ? source.spec : '';
       return {
         id: newInstallId('task'),
         requestId: '',
         name,
         title,
         version: typeof source.version === 'string' ? source.version : '',
-        spec: typeof source.spec === 'string' ? source.spec : '',
+        spec,
+        sourceType: installSourceTypeOf(source.sourceType, spec),
+        fallbackAttempted: false,
+        npmFallback: false,
         registry: typeof source.registry === 'string' ? source.registry : '',
         status: 'queued',
         stage: 'queued',
@@ -2241,6 +2307,9 @@ window.__ModuleLoader__.load({
         title: typeof raw.title === 'string' && raw.title !== '' ? raw.title : base.title,
         version: typeof raw.version === 'string' ? raw.version : '',
         spec: typeof raw.spec === 'string' ? raw.spec : '',
+        sourceType: installSourceTypeOf(raw.sourceType, typeof raw.spec === 'string' ? raw.spec : ''),
+        fallbackAttempted: raw.fallbackAttempted === true,
+        npmFallback: raw.npmFallback === true,
         registry: typeof raw.registry === 'string' ? raw.registry : '',
         status,
         stage: typeof raw.stage === 'string' && raw.stage !== '' ? raw.stage : (status === 'needs-approval' ? 'needsApproval' : 'queued'),
@@ -2305,6 +2374,9 @@ window.__ModuleLoader__.load({
           title: task.title,
           version: task.version,
           spec: task.spec,
+          sourceType: task.sourceType,
+          fallbackAttempted: task.fallbackAttempted,
+          npmFallback: task.npmFallback,
           registry: task.registry,
           status: task.status,
           stage: task.stage,
@@ -2433,7 +2505,10 @@ window.__ModuleLoader__.load({
           }
           const pending = pendingBuildsOf(answer.error);
           if (pending.length > 0) installTaskNeedsApproval(task, pending);
-          else installTaskFailed(task, 'error', answer.error?.message || answer.error?.code || '');
+          else {
+            const diagnostic = answer.error?.message || answer.error?.code || '';
+            if (!startNpmFallbackIfNeeded(task, diagnostic)) installTaskFailed(task, 'error', diagnostic);
+          }
           return;
         }
         result = answer.value;
@@ -2458,7 +2533,7 @@ window.__ModuleLoader__.load({
           return;
         }
         const diagnostic = result.error?.diagnostic || result.error?.message || result.error?.code || '';
-        installTaskFailed(task, 'error', diagnostic);
+        if (!startNpmFallbackIfNeeded(task, diagnostic)) installTaskFailed(task, 'error', diagnostic);
         return;
       }
       task.status = 'done';
@@ -2514,7 +2589,10 @@ window.__ModuleLoader__.load({
       } catch (error) {
         if (!installTaskState.tasks.includes(task)) return;
         if (task.cancelling) removeInstallTask(task.id);
-        else installTaskFailed(task, 'error', messageOf(error));
+        else {
+          const diagnostic = messageOf(error);
+          if (!startNpmFallbackIfNeeded(task, diagnostic)) installTaskFailed(task, 'error', diagnostic);
+        }
       } finally {
         if (installTaskState.activeId === task.id) installTaskState.activeId = null;
         pumpInstallTasks();
@@ -2778,8 +2856,16 @@ window.__ModuleLoader__.load({
         let result;
         if (answer !== null && typeof answer === 'object' && Object.prototype.hasOwnProperty.call(answer, 'ok')) {
           if (answer.ok !== true) {
-            if (task.cancelling) removeInstallTask(task.id);
-            else installTaskFailed(task, 'error', answer.error?.message || answer.error?.code || '');
+            if (task.cancelling) {
+              removeInstallTask(task.id);
+            } else {
+              const pending = pendingBuildsOf(answer.error);
+              if (pending.length > 0) installTaskNeedsApproval(task, pending);
+              else {
+                const diagnostic = answer.error?.message || answer.error?.code || '';
+                if (!startNpmFallbackIfNeeded(task, diagnostic)) installTaskFailed(task, 'error', diagnostic);
+              }
+            }
             return;
           }
           result = answer.value;
@@ -2806,7 +2892,10 @@ window.__ModuleLoader__.load({
       } catch (error) {
         if (!installTaskState.tasks.includes(task)) return;
         if (task.cancelling) removeInstallTask(task.id);
-        else installTaskFailed(task, 'error', messageOf(error));
+        else {
+          const diagnostic = messageOf(error);
+          if (!startNpmFallbackIfNeeded(task, diagnostic)) installTaskFailed(task, 'error', diagnostic);
+        }
       } finally {
         if (installTaskState.activeId === task.id) installTaskState.activeId = null;
         pumpInstallTasks();
@@ -2914,6 +3003,13 @@ window.__ModuleLoader__.load({
       const rawError = task.errorCode === 'no-manager'
         ? t('installDialogNoManager')
         : task.error || (unknown ? '' : t('installDialogFailed'));
+      const fallbackNote = task.npmFallback
+        ? (done
+            ? t('installNpmFallbackDoneNote', { spec: task.spec })
+            : (failed || unknown
+                ? t('installNpmFallbackFailedNote', { spec: task.spec })
+                : t('installNpmFallbackNote', { spec: task.spec })))
+        : '';
       const buttons = [];
       if (queued) {
         buttons.push(h('button', { key: 'cancel', type: 'button', className: 'dsh-store-taskAction', onClick: () => onCancel(task.id) }, t('installDialogCancel')));
@@ -2947,6 +3043,7 @@ window.__ModuleLoader__.load({
             }, h('span', { className: 'dsh-store-taskProgressFill', style: { width: determinate ? `${percent}%` : undefined } }))
           : null,
         detail !== '' ? h('div', { className: 'dsh-store-taskMeta' }, detail) : null,
+        fallbackNote !== '' ? h('p', { className: 'dsh-store-taskHint dsh-store-taskFallback' }, fallbackNote) : null,
         active && !queued && task.lastLog !== ''
           ? h('div', { className: 'dsh-store-taskLog', title: task.lastLog }, task.lastLog)
           : null,
@@ -4150,6 +4247,8 @@ window.__ModuleLoader__.load({
 .dsh-store-taskMeta{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;}
 .dsh-store-taskLog{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10px;line-height:15px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .dsh-store-taskHint{margin:0;font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
+.dsh-store-taskFallback{display:flex;align-items:flex-start;gap:6px;color:var(--dsw-alias-label-secondary);}
+.dsh-store-taskFallback::before{content:'';flex:none;width:6px;height:6px;margin-top:5px;border-radius:50%;background:var(--dsw-alias-brand-primary);}
 .dsh-store-taskScripts{display:flex;flex-wrap:wrap;gap:4px;min-width:0;}
 .dsh-store-taskScripts code{padding:2px 6px;border-radius:6px;background:var(--dsw-alias-bg-layer-2);font-size:10px;line-height:15px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
 .dsh-store-taskErrorBox{display:flex;flex-direction:column;gap:4px;min-width:0;}

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 — 2026-12-15
+
+- **Automatic npm fallback for Git sources that cannot be prepared.** When a Git-sourced plugin's prepare step refuses a source install — for example, `billion-context`'s `dist-ready` check because the repository has no built `dist/` — the Store retries once with the published npm package at the same version (`name@version`). The Downloads row explains the switch, done/failed states distinguish the fallback result, and a failed fallback does not loop. Pending build-script approval is still offered first for Git sources.
+- **Explicitly drive- and path-independent.** The Store never embeds or assumes the DSH program path, profile path, or a drive letter; installs target the active DSH profile through the Host's plugin manager. README now documents that DSH installed on `D:` or another drive can legitimately use a `C:\Users\...\.dsh` profile and pnpm store, and logs showing those paths are expected.
+- Fixed npm-source and generic-error installs so they never take the Git fallback path; only source-prepare refusal signals trigger it.
+- Verified with manager scenarios for automatic fallback, pending approval before fallback, no-loop fallback failure, and npm-source/non-prepare non-fallback, plus a browser UI fallback scenario and the existing regression suite.
+
 ## 0.4.0 — 2026-12-15
 
 - **Background installs.** Confirming an install now closes the dialog and runs in the background on every Store surface (sidebar panel, full Store page, and **Plugins → Store**). You can keep browsing cards, open plugin details, switch tabs, and scroll while pnpm runs.
