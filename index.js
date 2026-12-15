@@ -6,8 +6,8 @@ const FOR_YOU_PATH = '/api/dsh-store/for-you'
 const README_PATH = '/api/dsh-store/readme'
 const README_MAX_CHARS = 1_200_000
 const README_TIMEOUT_MS = 12_000
-const README_CACHE_TTL_MS = 10 * 60 * 1000
-const README_CACHE_LIMIT = 40
+const README_CACHE_TTL_MS = 30 * 60 * 1000
+const README_CACHE_LIMIT = 120
 const README_CACHE = new Map()
 const MAX_SESSIONS = 10
 const SESSION_CHARS = 1100
@@ -356,6 +356,7 @@ function toPick(entry, language, whatItDoes, whyForYou, metadata) {
       install: primary.install,
       compatibility: primary.compatibility,
       update: primary.update,
+      source: primary.source,
     },
     whatItDoes: clip(oneLine(whatItDoes || localize(entry.description, language) || ''), 280),
     whyForYou: clip(oneLine(whyForYou || ''), 280),

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.1 — 2026-12-15
+
+- **Previews are now real README images everywhere.** Cards and the Today hero read the source repository README directly in the browser from the jsDelivr GitHub mirror (`main`, `master`, then the pinned commit), so previews no longer depend on the Host's raw-GitHub access or the unauthenticated GitHub API quota. The Host README route, a browser GitHub API read, and the Host detail document remain as fallbacks.
+- **Better preview selection.** Preview extraction now ranks screenshots, demos, preview art, and interface images ahead of logos, badges, sponsor/partner tiles, avatars, contributor widgets, and social badges. Cards show the strongest image plus the preview count; the full README with all images opens in the detail view. Preview sections still disappear entirely when no usable image exists.
+- **HTML images render.** READMEs that place their screenshots in raw HTML `<img>` / `<picture>` tags now use the bundled renderer instead of the built-in Markdown component that omits raw HTML. Pure Markdown READMEs keep the built-in renderer.
+- **No hard crop on card images.** Card previews and the Today hero use a contained image over a blurred copy of the same image, so the whole screenshot is visible.
+- **Source metadata carried through.** `primaryVersion.source` (repository URL and commit) now survives indexing into Store cards and Today picks, enabling the commit fallback and consistent README values across cards and detail.
+- Host README cache raised to 30 minutes / 120 entries; browser reads are cached for the session.
+- README updated with the image pipeline, fallbacks, and limits.
+
 ## 0.3.0 — 2026-12-15
 
 - Replaced **Games** and **Apps** with **Top** and **Library**, kept **Today** and **Search**, and added a multi-card Today board: a large hero recommendation, a side recommendation, further picks, and **Show more picks**.

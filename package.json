@@ -1,6 +1,6 @@
 {
   "name": "@Arthur0724/dsh-store",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "An App Store-inspired DSH plugin storefront with Today, Top, Library, and Search, README previews, full plugin details, sidebar access, and semantic colour.",
   "type": "module",
   "license": "MIT",

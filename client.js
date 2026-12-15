@@ -403,6 +403,22 @@ window.__ModuleLoader__.load({
       return /^https?:\/\//iu.test(cleaned) ? cleaned : '';
     }
 
+    function githubRepositoryParts(value) {
+      const address = httpUrl(value);
+      if (address === '') return undefined;
+      try {
+        const parsed = new URL(address);
+        if (parsed.hostname.toLowerCase() !== 'github.com') return undefined;
+        const segments = parsed.pathname.split('/').filter(segment => segment !== '');
+        if (segments.length < 2) return undefined;
+        const repo = segments[1].replace(/\.git$/iu, '');
+        if (segments[0] === '' || repo === '') return undefined;
+        return { owner: segments[0], repo };
+      } catch {
+        return undefined;
+      }
+    }
+
     function linkHost(value) {
       try {
         return new URL(value).hostname.replace(/^www\./iu, '');
@@ -521,6 +537,7 @@ window.__ModuleLoader__.load({
           install: primary.install,
           compatibility: primary.compatibility,
           update: primary.update,
+          source: primary.source,
         },
       };
     }
@@ -647,7 +664,28 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function extractGallery(markdown, documentId) {
+    function resolveAssetBase(imageBase, destination) {
+      if (typeof imageBase !== 'string' || imageBase === '') return undefined;
+      try {
+        const root = imageBase.endsWith('/') ? imageBase : `${imageBase}/`;
+        return new URL(String(destination).replace(/^\/+/u, ''), root).href;
+      } catch {
+        return undefined;
+      }
+    }
+
+    function markdownImageSource(documentId, destination, imageBase) {
+      const clean = cleanMarkdownDestination(destination);
+      if (clean === '') return undefined;
+      if (typeof imageBase === 'string' && imageBase !== '') {
+        if (/^https?:\/\//iu.test(clean)) return clean;
+        if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/iu.test(clean)) return undefined;
+        return resolveAssetBase(imageBase, clean);
+      }
+      return detailImageUrl(documentId, clean);
+    }
+
+    function extractGallery(markdown, documentId, imageBase) {
       if (typeof markdown !== 'string' || markdown === '') return [];
       const text = markdown.replace(/```[\s\S]*?```/gu, ' ');
       const candidates = [];
@@ -659,26 +697,41 @@ window.__ModuleLoader__.load({
       }
       const htmlImages = /<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/giu;
       while ((match = htmlImages.exec(text)) !== null) candidates.push({ alt: '', destination: match[1] });
-      const rejected = /(?:shields\.io|badgen\.net|badge\.fury\.io|codecov\.io|coveralls\.io|travis-ci|circleci\.com|david-dm\.org|nodei\.co|snyk\.io|img\.shields|github\.com\/[^)]*\/badge)/iu;
+      const rejected = /(?:shields\.io|badgen\.net|badge\.fury\.io|codecov\.io|coveralls\.io|travis-ci|circleci\.com|david-dm\.org|nodei\.co|snyk\.io|img\.shields|github\.com\/[^)\s]*\/badge|badge\.svg|\/badge\/|contrib\.rocks|trendshift\.io|star-history|avatars\.githubusercontent\.com|gravatar\.com|opencollective\.com|readme-typing-svg|profile-counter|visitor-badge|dshfind\.com\/api\/badge)/iu;
+      const nonPreview = /(?:logo|icon|avatar|wordmark|sponsor|partner|banner|emblem|mascot|contributor|star[-_ ]?history|social[-_ ]?widget|徽标|图标|标志|头像|赞助|合作伙伴)/iu;
+      const previewWords = /(?:preview|screenshot|screen[-_ ]?shot|demo|showcase|interface|dashboard|效果|预览|截图|演示|示例|界面)/iu;
+      const raster = /\.(?:png|jpe?g|webp|gif|avif)(?:[?#]|$)/iu;
+      const vector = /\.svg(?:[?#]|$)/iu;
       const seen = new Set();
+      const ranked = [];
+      candidates.forEach((candidate, order) => {
+        const destination = cleanMarkdownDestination(candidate.destination);
+        if (destination === '' || rejected.test(destination)) return;
+        if (candidate.alt.length <= 40 && /badge|license|build status|coverage|npm version|徽章/iu.test(candidate.alt)) return;
+        const label = `${candidate.alt} ${destination}`;
+        if (nonPreview.test(label)) return;
+        let score = 0;
+        if (previewWords.test(label)) score += 5;
+        if (raster.test(destination)) score += 2;
+        if (vector.test(destination)) score -= 2;
+        if (/\/assets\/|\/docs\/|\/preview\/|\/screenshots?\//iu.test(destination)) score += 1;
+        if (/social[-_ ]?preview/iu.test(label)) score -= 2;
+        ranked.push({ alt: candidate.alt, destination, score, order });
+      });
+      ranked.sort((left, right) => right.score - left.score || left.order - right.order);
       const images = [];
-      for (const candidate of candidates) {
-        if (candidate.destination === '' || rejected.test(candidate.destination)) continue;
-        if (candidate.alt.length <= 40 && /badge|license|build status|coverage|npm version/iu.test(candidate.alt)) continue;
-        const src = detailImageUrl(documentId, candidate.destination);
+      for (const candidate of ranked) {
+        const src = markdownImageSource(documentId, candidate.destination, imageBase);
         if (src === undefined || seen.has(src)) continue;
         seen.add(src);
         images.push({ src, alt: candidate.alt.trim() });
-        if (images.length >= 6) break;
+        if (images.length >= 12) break;
       }
       return images;
     }
 
     function bestPreview(images) {
-      if (!Array.isArray(images) || images.length === 0) return undefined;
-      const byAlt = images.find(image => /screen|shot|preview|demo|interface|dashboard/iu.test(image.alt));
-      if (byAlt !== undefined) return byAlt;
-      return images.find(image => !/(?:logo|icon|banner|wordmark)/iu.test(`${image.alt} ${image.src}`)) ?? images[0];
+      return Array.isArray(images) && images.length > 0 ? images[0] : undefined;
     }
 
     const ENTRY_DATA_CONCURRENCY = 3;
@@ -686,8 +739,8 @@ window.__ModuleLoader__.load({
     const entryDataQueue = [];
     let entryDataActive = 0;
 
-    function entryDataKey(sourceUrl, name, version, language, fallback, repository, homepage) {
-      return `${sourceUrl}\u0000${name}\u0000${version}\u0000${language}\u0000${fallback ? '1' : '0'}\u0000${repository}\u0000${homepage}`;
+    function entryDataKey(sourceUrl, name, version, language, fallback, repository, homepage, sourceCommit = '') {
+      return `${sourceUrl}\u0000${name}\u0000${version}\u0000${language}\u0000${fallback ? '1' : '0'}\u0000${repository}\u0000${homepage}\u0000${sourceCommit}`;
     }
 
     function pumpEntryDataQueue() {
@@ -733,8 +786,90 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function ensureEntryData({ sourceUrl, name, version, language, ctx, repository = '', homepage = '', fallback = false }) {
-      const key = entryDataKey(sourceUrl, name, version, language, fallback, repository, homepage);
+    async function fetchJsDelivrReadme(repository, homepage, sourceCommit) {
+      const parts = githubRepositoryParts(repository) ?? githubRepositoryParts(homepage);
+      if (parts === undefined) return null;
+      const refs = ['main', 'master'];
+      if (/^[0-9a-f]{7,40}$/iu.test(String(sourceCommit ?? ''))) refs.push(sourceCommit);
+      const owner = encodeURIComponent(parts.owner);
+      const repo = encodeURIComponent(parts.repo);
+      for (const ref of refs) {
+        const imageBase = `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${ref}/`;
+        for (const name of ['README.md', 'readme.md']) {
+          let response;
+          try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 8000);
+            try {
+              response = await fetch(`${imageBase}${name}`, {
+                signal: controller.signal,
+                credentials: 'omit',
+              });
+            } finally {
+              clearTimeout(timer);
+            }
+          } catch {
+            // CORS, CSP, or connectivity: let the Host route try before falling back to the detail document.
+            return null;
+          }
+          if (!response.ok) continue;
+          let markdown = '';
+          try {
+            markdown = await response.text();
+          } catch {
+            return null;
+          }
+          if (markdown.trim() === '') continue;
+          if (markdown.length > 1_200_000) return null;
+          return { markdown, source: 'github', imageBase };
+        }
+      }
+      return null;
+    }
+
+    function decodeBase64Text(value) {
+      try {
+        const binary = atob(String(value ?? '').replace(/\s+/gu, ''));
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+        return new TextDecoder().decode(bytes);
+      } catch {
+        return '';
+      }
+    }
+
+    function imageBaseFromDownloadUrl(downloadUrl, path) {
+      if (typeof downloadUrl !== 'string' || downloadUrl === '') return undefined;
+      const clean = downloadUrl.split(/[?#]/u)[0];
+      if (typeof path === 'string' && path !== '' && clean.endsWith(`/${path}`)) {
+        return clean.slice(0, clean.length - path.length);
+      }
+      const slash = clean.lastIndexOf('/');
+      return slash > 0 ? clean.slice(0, slash + 1) : undefined;
+    }
+
+    async function fetchBrowserGitHubReadme(repository, homepage) {
+      const parts = githubRepositoryParts(repository) ?? githubRepositoryParts(homepage);
+      if (parts === undefined) return null;
+      try {
+        const response = await fetch(`https://api.github.com/repos/${encodeURIComponent(parts.owner)}/${encodeURIComponent(parts.repo)}/readme`, {
+          credentials: 'omit',
+        });
+        if (!response.ok) return null;
+        const payload = await response.json();
+        if (payload === null || typeof payload.content !== 'string' || payload.encoding !== 'base64') return null;
+        const markdown = decodeBase64Text(payload.content);
+        if (markdown.trim() === '') return null;
+        if (markdown.length > 1_200_000) return null;
+        const imageBase = imageBaseFromDownloadUrl(payload.download_url, payload.path);
+        return { markdown, source: 'github', imageBase };
+      } catch {
+        return null;
+      }
+    }
+
+    function ensureEntryData({ sourceUrl, name, version, language, ctx, repository = '', homepage = '', fallback = false, sourceCommit = '' }) {
+      const key = entryDataKey(sourceUrl, name, version, language, fallback, repository, homepage, sourceCommit);
       const cached = entryDataCache.get(key);
       if (cached !== undefined) return cached;
       const promise = enqueueEntryData(async () => {
@@ -743,16 +878,20 @@ window.__ModuleLoader__.load({
         let markdown = '';
         let documentId;
         let linked = null;
+        const fromLinked = value => ({
+          status: 'found',
+          markdown: value.markdown,
+          document: undefined,
+          images: extractGallery(value.markdown, undefined, value.imageBase),
+          source: value.source,
+          imageBase: value.imageBase,
+        });
         if (fallback && (repository !== '' || homepage !== '')) {
-          linked = await fetchLinkedReadme(repository, homepage, language);
+          linked = await fetchJsDelivrReadme(repository, homepage, sourceCommit);
+          if (linked === null) linked = await fetchBrowserGitHubReadme(repository, homepage);
+          if (linked === null) linked = await fetchLinkedReadme(repository, homepage, language);
           if (linked !== null && linked.markdown.trim().length >= 400) {
-            return {
-              status: 'found',
-              markdown: linked.markdown,
-              document: undefined,
-              images: extractGallery(linked.markdown, undefined),
-              source: linked.source,
-            };
+            return fromLinked(linked);
           }
         }
         if (typeof market?.readEntryDetail === 'function') {
@@ -770,13 +909,7 @@ window.__ModuleLoader__.load({
           }
         }
         if (linked !== null && (status !== 'found' || markdown.trim().length < linked.markdown.trim().length)) {
-          return {
-            status: 'found',
-            markdown: linked.markdown,
-            document: undefined,
-            images: extractGallery(linked.markdown, undefined),
-            source: linked.source,
-          };
+          return fromLinked(linked);
         }
         if (status === 'found' && markdown.trim() !== '') {
           return {
@@ -806,7 +939,11 @@ window.__ModuleLoader__.load({
         ? entry.repository.trim()
         : typeof entry?.repository?.url === 'string' ? entry.repository.url.trim() : '';
       const homepage = typeof entry?.homepage === 'string' ? entry.homepage.trim() : '';
-      const key = ready ? entryDataKey(sourceUrl, entry.name, version, language, fallback, repository, homepage) : '';
+      const source = entry?.primaryVersion?.source;
+      const sourceCommit = source !== null && typeof source === 'object' && typeof source.commit === 'string'
+        ? source.commit.trim()
+        : '';
+      const key = ready ? entryDataKey(sourceUrl, entry.name, version, language, fallback, repository, homepage, sourceCommit) : '';
       const [state, setState] = useState({ status: 'idle' });
       useEffect(() => {
         if (!enabled || !ready) {
@@ -824,12 +961,13 @@ window.__ModuleLoader__.load({
           repository,
           homepage,
           fallback,
+          sourceCommit,
         });
         promise.then(result => {
           if (!cancelled) setState(result);
         });
         return () => { cancelled = true; };
-      }, [enabled, ready, key, language, ctx, entry.name, sourceUrl, version, fallback, repository, homepage]);
+      }, [enabled, ready, key, language, ctx, entry.name, sourceUrl, version, fallback, repository, homepage, sourceCommit]);
       return state;
     }
 
@@ -917,8 +1055,8 @@ window.__ModuleLoader__.load({
         || (typeof alt === 'string' && alt.length > 0 && alt.length <= 40 && /badge|license|build status|coverage|npm version/iu.test(alt));
     }
 
-    function renderMarkdownImage({ documentId, src, alt = '', title, width, height, href, key }) {
-      const resolved = detailImageUrl(documentId, cleanMarkdownDestination(src));
+    function renderMarkdownImage({ documentId, imageBase, src, alt = '', title, width, height, href, key }) {
+      const resolved = markdownImageSource(documentId, src, imageBase);
       const alternate = decodeHtmlEntities(alt);
       const hrefSafe = href === undefined ? undefined : markdownSafeHref(href);
       if (resolved === undefined || resolved === '') {
@@ -999,6 +1137,7 @@ window.__ModuleLoader__.load({
         } else if (type === 'linkedImage') {
           nodes.push(renderMarkdownImage({
             documentId: options.documentId,
+            imageBase: options.imageBase,
             src: match[2],
             alt: match[1],
             href: match[3],
@@ -1007,6 +1146,7 @@ window.__ModuleLoader__.load({
         } else if (type === 'image') {
           nodes.push(renderMarkdownImage({
             documentId: options.documentId,
+            imageBase: options.imageBase,
             src: match[2],
             alt: match[1],
             key,
@@ -1034,6 +1174,7 @@ window.__ModuleLoader__.load({
           if (attrs.src !== undefined) {
             nodes.push(renderMarkdownImage({
               documentId: options.documentId,
+              imageBase: options.imageBase,
               src: attrs.src,
               alt: attrs.alt ?? '',
               title: attrs.title,
@@ -1325,7 +1466,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function PrimitiveReadme({ markdown, documentId, t }) {
+    function PrimitiveReadme({ markdown, documentId, imageBase, t }) {
       const labels = markdownPrimitives.useDetailDocumentLabels({
         title: t('detailTitle'),
         loading: t('detailLoading'),
@@ -1340,21 +1481,28 @@ window.__ModuleLoader__.load({
       const images = useMemo(() => ({
         resolve: value => {
           if (typeof value !== 'string' || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/iu.test(value)) return undefined;
+          if (typeof imageBase === 'string' && imageBase !== '') return resolveAssetBase(imageBase, value);
           return detailImageUrl(documentId, value);
         },
-      }), [documentId]);
+      }), [documentId, imageBase]);
       const state = useMemo(() => markdownPrimitives.detailDocumentState({ status: 'ready', markdown }), [markdown]);
       return h(markdownPrimitives.DetailDocument, { state, labels, images });
     }
 
-    function CustomReadme({ markdown, documentId }) {
-      return h('div', { className: 'dsh-store-md' }, renderMarkdown(markdown, 'detail-readme', { documentId }));
+    function CustomReadme({ markdown, documentId, imageBase }) {
+      return h('div', { className: 'dsh-store-md' }, renderMarkdown(markdown, 'detail-readme', { documentId, imageBase }));
     }
 
-    function ReadmeDocument({ markdown, documentId, t }) {
-      const fallback = h(CustomReadme, { markdown, documentId });
+    function hasHtmlImages(markdown) {
+      return /<(?:img|picture)\b/iu.test(String(markdown ?? ''));
+    }
+
+    function ReadmeDocument({ markdown, documentId, imageBase, t }) {
+      const fallback = h(CustomReadme, { markdown, documentId, imageBase });
       if (markdownPrimitives === null) return fallback;
-      return h(ReadmeBoundary, { fallback }, h(PrimitiveReadme, { markdown, documentId, t }));
+      // The built-in document omits raw HTML; READMEs often place their screenshots in <img> tags.
+      if (hasHtmlImages(markdown)) return fallback;
+      return h(ReadmeBoundary, { fallback }, h(PrimitiveReadme, { markdown, documentId, imageBase, t }));
     }
 
     function clickAffinity(feedback) {
@@ -1644,12 +1792,12 @@ window.__ModuleLoader__.load({
     function EntryMedia({ data, t, canLoad, variant = 'card' }) {
       const [failed, setFailed] = useState([]);
       const images = data?.status === 'found' && Array.isArray(data.images) ? data.images : [];
-      const image = images.find(item => item !== null && typeof item === 'object'
-        && typeof item.src === 'string' && !failed.includes(item.src));
+      const image = bestPreview(images.filter(item => item !== null && typeof item === 'object'
+        && typeof item.src === 'string' && !failed.includes(item.src)));
       const count = images.length;
       const loading = data?.status === 'loading' || (data?.status === 'idle' && canLoad === true);
       if (image === undefined && !loading) return null;
-      const backdrop = variant === 'hero' && image !== undefined
+      const backdrop = image !== undefined
         ? h('span', {
             className: 'dsh-store-mediaBackdrop',
             'aria-hidden': true,
@@ -1851,9 +1999,10 @@ window.__ModuleLoader__.load({
                     ? h('p', { className: 'dsh-store-readmeSource' }, t('readmeFromGithub'))
                     : null,
                   h(ReadmeDocument, {
-                    key: `${entry.name}:${data.document ?? ''}`,
+                    key: `${entry.name}:${data.document ?? ''}:${data.imageBase ?? ''}`,
                     markdown: data.markdown,
                     documentId: data.document,
+                    imageBase: data.imageBase,
                     t,
                   }))
               : null,
@@ -1874,7 +2023,7 @@ window.__ModuleLoader__.load({
         ? entry.whatItDoes
         : (description === '' ? t('noDescription') : description);
       const canLoad = typeof sourceUrl === 'string' && sourceUrl !== '' && typeof entry.primaryVersion?.version === 'string';
-      const data = useEntryData(entry, sourceUrl, ctx, eager || inView);
+      const data = useEntryData(entry, sourceUrl, ctx, eager || inView, { fallback: true });
       const showPackage = parts.full !== '' && (parts.full !== title || parts.scope !== '');
       return h('article', {
         ref: rootRef,
@@ -1924,7 +2073,7 @@ window.__ModuleLoader__.load({
         : (description === '' ? t('noDescription') : description);
       const why = typeof entry.whyForYou === 'string' ? entry.whyForYou : '';
       const canLoad = typeof sourceUrl === 'string' && sourceUrl !== '' && typeof entry.primaryVersion?.version === 'string';
-      const data = useEntryData(entry, sourceUrl, ctx, canLoad);
+      const data = useEntryData(entry, sourceUrl, ctx, canLoad, { fallback: true });
       const showPackage = parts.full !== '' && (parts.full !== title || parts.scope !== '');
       return h('article', { className: 'dsh-store-todayHero', style: toneStyle(tone) },
         h(ShaderBackdrop, { tone }),
@@ -3126,6 +3275,8 @@ window.__ModuleLoader__.load({
 .dsh-store-todayHeroMain > .dsh-store-cardMedia{flex:1 1 48%;width:auto;min-width:0;min-height:300px;height:auto;align-self:stretch;aspect-ratio:auto;border-radius:0;}
 .dsh-store-todayHeroMain > .dsh-store-cardMedia{background:linear-gradient(145deg,color-mix(in srgb,var(--dsh-store-tone-a,#4e7cff) 24%,var(--dsw-alias-bg-layer-2)),color-mix(in srgb,var(--dsh-store-tone-b,#8b5cf6) 16%,var(--dsw-alias-bg-layer-2)));}
 .dsh-store-mediaBackdrop{position:absolute;inset:-24px;z-index:0;display:block;background-position:center;background-size:cover;filter:blur(24px) saturate(1.2);opacity:.86;transform:scale(1.06);}
+.dsh-store-cardMedia .dsh-store-mediaImg{position:relative;z-index:1;object-fit:contain;object-position:center;padding:8px;}
+.dsh-store-cardMedia .dsh-store-mediaSkeleton{position:relative;z-index:1;}
 .dsh-store-todayHeroMain > .dsh-store-cardMedia .dsh-store-mediaImg{position:relative;z-index:1;object-fit:contain;object-position:center;padding:10px;}
 .dsh-store-todayHeroMain > .dsh-store-cardMedia .dsh-store-mediaSkeleton{position:relative;z-index:1;}
 .dsh-store-todaySide > .dsh-store-card{height:auto;}
@@ -3161,6 +3312,7 @@ window.__ModuleLoader__.load({
 .dsh-store-mdTable{width:100%;border-collapse:collapse;font-size:13px;line-height:20px;}
 .dsh-store-mdTable th,.dsh-store-mdTable td{padding:8px 10px;border-bottom:0.5px solid var(--dsw-alias-border-l2);text-align:left;vertical-align:top;overflow-wrap:anywhere;}
 .dsh-store-mdTable th{font-weight:600;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);}
+.dsh-store-mdTable th:first-child,.dsh-store-mdTable td:first-child{min-width:5.5em;}
 .dsh-store-mdTable tr:last-child td{border-bottom:0;}
 .dsh-store-mdTable img{max-width:100%;height:auto;}
 .dsh-store-mdDetails{margin:2px 0;padding:8px 12px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);}
