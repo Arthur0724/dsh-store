@@ -15,19 +15,19 @@ The package and plugin name is **`dsh-store-arthur0724`**. DSH accepts only lowe
 In DSH, open **Plugins → Add plugin** and use the GitHub spec:
 
 ```text
-github:Arthur0724/dsh-store#v0.5.0
+github:Arthur0724/dsh-store#v0.5.1
 ```
 
 Or from the CLI:
 
 ```text
-dsh plugin --profile desktop add "github:Arthur0724/dsh-store#v0.5.0"
+dsh plugin --profile desktop add "github:Arthur0724/dsh-store#v0.5.1"
 ```
 
 Or install the release tarball directly when Git access is inconvenient:
 
 ```text
-https://github.com/Arthur0724/dsh-store/releases/download/v0.5.0/dsh-store-arthur0724-0.5.0.tgz
+https://github.com/Arthur0724/dsh-store/releases/download/v0.5.1/dsh-store-arthur0724-0.5.1.tgz
 ```
 
 Pin a tag or commit; the release tags are the stable coordinates. Following `main` is possible with `github:Arthur0724/dsh-store`, but unreleased pushes can change the code. Once the package is published to npm or the dsh.so listing is approved, the bare name `dsh-store-arthur0724` can be used in **Plugins → Add plugin** as well; until then use the GitHub spec or the release tarball.
@@ -36,7 +36,7 @@ If a GitHub install fails with `ERR_PNPM_GIT_RESOLVE_FAILED` or `cannot find`, f
 
 ### Install locations and drives
 
-DSH may be installed on any drive. The Store is path-agnostic: it never reads or embeds the DSH program path or a drive letter. Installs go through the Host's plugin manager into the active DSH profile (`<DSH data home>/profiles/<profile>`), not into the DSH program directory. On Windows the default data home is `%USERPROFILE%\.dsh`, which can be on a different drive than the program; pnpm's store and cache locations are likewise controlled by pnpm/DSH configuration. Logs that show a `C:\...` profile or pnpm-store path reflect those configured locations, not an assumption about where DSH is installed.
+DSH may be installed on any drive. The Store is path-agnostic: it never reads or embeds the DSH program path or a drive letter. Installs go through the Host's plugin manager into the active DSH profile (`<DSH data home>/profiles/<profile>`), not into the DSH program directory. On Windows the default data home is `%USERPROFILE%\.dsh`, which can be on a different drive than the program; pnpm's store and cache locations are likewise controlled by pnpm/DSH configuration. Logs that show a `C:\...` profile or pnpm-store path reflect those configured locations, not an assumption about where DSH is installed; moving DSH to `D:` does not by itself move its profile or pnpm store.
 
 ## What's inside
 
@@ -89,6 +89,7 @@ Clicking any card opens the full detail view inside the Store, in the same panel
 - pnpm does not expose byte-level download totals, so this is a package- and phase-based progress indicator, not a byte meter. Git-hosted plugins with install/prepare scripts can spend most of their install time in **Preparing package…**; the elapsed timer and streamed log line show that work is still happening.
 - Build-script approval stays in the task row: blocked scripts are listed, and **Allow scripts and retry** re-runs the install with those scripts allowed. Failures show the Host's diagnostic plus **Try again** and **Dismiss**; **Cancel install** asks the Host to stop a running task, while queued tasks are removed immediately. Successful tasks show **Installed** or a restart hint.
 - **Automatic npm fallback for unusable Git sources.** If a Git-sourced plugin fails because its prepare/build step refuses a source install — for example, a repository whose built `dist/` exists only in the npm tarball — the Store retries once with the published npm package (`name@version`) and labels the task accordingly. Pending build-script approval is still offered first; if the fallback also fails, the error is shown without looping. This covers entries such as `billion-context`, where an index can pin a Git commit while the usable files are published through npm.
+- **Pre-install check for Git entries.** Before invoking the Host installer, the Store checks the pinned Git commit for a root `package.json` with a `dsh.bundle` manifest, trying raw GitHub, jsDelivr, and then the GitHub contents API. Entries that are not DSH plugins — for example a terminal coding agent miscategorized in an index — are rejected with **Not a DSH plugin** and a broken-index explanation without running pnpm. If none of the metadata sources can be reached, the check is skipped and the Host installer decides.
 - Unfinished tasks are saved in local storage (`dsh-store:v1:install-tasks`). Reopening the Store reattaches them; after a browser reload the Store rejoins an in-flight Host request with `waitForInstall`. Only unfinished tasks are persisted. If the Host no longer knows the request (for example, DSH restarted), the row reports **Install status unknown** rather than pretending it failed or succeeded.
 - The Store uses this background installer on all of its own surfaces — the sidebar panel, the full Store page, and **Plugins → Store** — whenever the Host exposes the plugin-manager remote. The Plugins page's own plugin manager dialogs (outside this Store tab) keep DSH's native install flow. Older Hosts without the remote fall back to the native install callback where available; without streamed Host events, the task still settles through the Remote reply but shows only its final state.
 
@@ -105,6 +106,7 @@ The new sidebar and detail features are layered over the existing Store instead 
 - The existing For you Host endpoint and request/response fields are unchanged. The custom install dialog accepts both the current Remote-wrapped `ChangeResult` and the older direct `ChangeResult` shape.
 - The background installer accepts both Remote-wrapped and legacy direct `ChangeResult` replies and reads `pendingBuilds` from both a failed result and a Remote error. Older Hosts without a remote install manager keep the native install fallback.
 - Git-source failures that clearly indicate an unprepared source install trigger a single npm fallback; other errors remain terminal until retried, and npm-sourced installs never take the fallback path.
+- Git entries are checked for a `dsh.bundle` manifest before the Host installer runs. The check fails open when metadata cannot be fetched, so an offline CDN cannot block a valid plugin; pnpm/Host errors still surface if a valid-looking package fails later.
 - The Store still requires DSH 0.3.0-rc.x. It degrades where optional services are absent rather than failing to load.
 
 ## Limits
@@ -117,6 +119,7 @@ The new sidebar and detail features are layered over the existing Store instead 
 - **Hide unavailable** reflects the Store's install rules. An entry whose index metadata declares no compatible version is treated as unavailable; already-installed and built-in entries remain visible.
 - Install progress is stage- and package-based, not byte-based. Git preparation/builds and other long silent steps show an indeterminate bar, elapsed time, and the latest log line; remaining-time estimates are not shown.
 - Automatic npm fallback is deliberately narrow: it triggers once for a Git-source failure that reports an unprepared source install (`dist-ready`, `ERR_PNPM_PREPARE_PACKAGE`, or a prepare refusal that points at the published package). Other Git failures show their error; install the npm package manually from **Plugins → Add plugin** if the repository is not installable from source.
+- Some index entries are not DSH plugins at all. For example, the main dsh.so index has listed **DeepSeek-Reasonix**, a terminal coding agent whose pinned commit has no root `package.json`; installing it through DSH cannot work on any drive. The Store's preflight labels such entries **Not a DSH plugin** instead of letting pnpm fail. That is an index-entry problem, not a profile-location problem; the profile and pnpm store still live wherever DSH/pnpm are configured (often on `C:` while the program is on `D:`).
 - Background installs run in the DSH Host while the DSH app is open. Closing DSH stops them. Unfinished tasks survive a browser reload only when the Host still remembers the request; after a Host restart the task reports an unknown status.
 - Live stage/log streaming relies on the Host's `plugin-manager` events. Older Hosts without that event stream still complete installs through the Remote reply, but without live progress detail.
 - The shader backdrop respects `prefers-reduced-motion`; without WebGL the glass panels and gradient fallbacks remain.
@@ -124,4 +127,4 @@ The new sidebar and detail features are layered over the existing Store instead 
 
 ## Releasing
 
-Update `version` and `CHANGELOG.md`, commit, then create and push a tag such as `v0.5.0`. The `Release` workflow runs the checks, creates the package tarball, and opens a GitHub Release for that tag. The `Check` workflow runs syntax and packaging checks on pushes and pull requests.
+Update `version` and `CHANGELOG.md`, commit, then create and push a tag such as `v0.5.1`. The `Release` workflow runs the checks, creates the package tarball, and opens a GitHub Release for that tag. The `Check` workflow runs syntax and packaging checks on pushes and pull requests.

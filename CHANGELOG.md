@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 — 2026-12-15
+
+- **Pre-install validation for Git entries.** Before starting pnpm, the Store checks the pinned commit for a root `package.json` with a `dsh.bundle` manifest via raw GitHub, jsDelivr, and the GitHub contents API. Repositories that are not DSH plugins are rejected cleanly as **Not a DSH plugin** instead of surfacing pnpm's raw dependency-alias error. When metadata cannot be reached, the check fails open and the Host installer decides.
+- This catches index entries such as **DeepSeek-Reasonix**, a terminal coding agent whose pinned commit (`cd20bb50…`) has no root `package.json` (404 on raw GitHub and jsDelivr). It cannot be installed as a DSH plugin on any drive; the error's `C:\...` path was the DSH profile, not the cause.
+- Non-plugin failures offer only **Dismiss** (not a pointless retry), and the task row explains that the index entry itself is broken rather than blaming the drive or Store.
+- Verified with manager scenarios for missing `package.json`, missing `dsh.bundle`, valid manifests, GitHub contents API fallback, and network fail-open, plus a browser scenario rejecting a DeepSeek-Reasonix-style entry before `installBundle` is called.
+
 ## 0.5.0 — 2026-12-15
 
 - **Renamed the package and plugin to `dsh-store-arthur0724`.** DSH's install parser requires lowercase, URL-safe registry names; the previous `@Arthur0724/dsh-store` name was rejected as “not a package name the registry accepts”. `package.json`, the Cordis row name, and the Web client module id now use the valid unscoped name. The GitHub repository and install tags are unchanged.

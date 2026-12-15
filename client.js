@@ -155,6 +155,10 @@ window.__ModuleLoader__.load({
         installNpmFallbackNote: 'Git source could not be prepared; using the published npm package {spec}.',
         installNpmFallbackDoneNote: 'Installed from the published npm package {spec} because the Git source could not be prepared.',
         installNpmFallbackFailedNote: 'Git source could not be prepared, and the npm fallback {spec} also failed.',
+        installStageChecking: 'Checking plugin package…',
+        installStageNotPlugin: 'Not a DSH plugin',
+        installNotPluginMissing: 'This index entry pins a Git repository with no package.json at that commit, so it cannot be a DSH plugin. It is a broken index entry, not a drive or Store problem.',
+        installNotPluginManifest: 'This Git package has no dsh.bundle manifest, so it cannot be installed as a DSH plugin. It is a broken index entry, not a drive or Store problem.',
         durationSeconds: '{seconds}s',
         durationMinutes: '{minutes}m {seconds}s',
       },
@@ -277,6 +281,10 @@ window.__ModuleLoader__.load({
         installNpmFallbackNote: 'Git 源码无法准备，改用已发布的 npm 软件包 {spec}。',
         installNpmFallbackDoneNote: 'Git 源码无法准备，已从已发布的 npm 软件包 {spec} 安装。',
         installNpmFallbackFailedNote: 'Git 源码无法准备，npm 备用软件包 {spec} 也安装失败。',
+        installStageChecking: '正在检查插件包…',
+        installStageNotPlugin: '不是 DSH 插件',
+        installNotPluginMissing: '该索引条目指向的 Git 仓库在此提交上没有 package.json，因此它不是可安装的 DSH 插件。这是索引条目本身的问题，与磁盘盘符或商店无关。',
+        installNotPluginManifest: '该 Git 软件包没有 dsh.bundle 清单，因此不能作为 DSH 插件安装。这是索引条目本身的问题，与磁盘盘符或商店无关。',
         durationSeconds: '{seconds} 秒',
         durationMinutes: '{minutes} 分 {seconds} 秒',
       },
@@ -1883,6 +1891,9 @@ window.__ModuleLoader__.load({
             title,
             version: version.version,
             sourceType: version.source?.type,
+            sourceUrl: version.source?.url,
+            sourceCommit: version.source?.commit,
+            sourcePath: version.source?.path,
           });
         }
       };
@@ -2255,6 +2266,155 @@ window.__ModuleLoader__.load({
       return true;
     }
 
+    const FULL_GIT_COMMIT = /^[0-9a-f]{40}$/iu;
+
+    function githubRepoFromUrl(value) {
+      if (typeof value !== 'string' || value.trim() === '') return null;
+      const match = /^https?:\/\/(?:www\.)?github\.com\/([^/#?\s]+)\/([^/#?\s]+?)(?:\.git)?\/?$/iu.exec(value.trim());
+      if (match === null) return null;
+      return { owner: match[1], repo: match[2] };
+    }
+
+    function parseGithubInstallSpec(spec) {
+      if (typeof spec !== 'string' || spec.trim() === '') return null;
+      const text = spec.trim();
+      let repoText = '';
+      let fragment = '';
+      const shorthand = /^github:([^#]+)(?:#(.*))?$/iu.exec(text);
+      if (shorthand !== null) {
+        repoText = shorthand[1];
+        fragment = shorthand[2] ?? '';
+      } else {
+        const gitUrl = /^git\+?(https?:\/\/github\.com\/[^#]+?)(?:#(.*))?$/iu.exec(text);
+        if (gitUrl === null) return null;
+        repoText = gitUrl[1];
+        fragment = gitUrl[2] ?? '';
+      }
+      const repository = githubRepoFromUrl(repoText.startsWith('http') ? repoText : `https://github.com/${repoText}`);
+      if (repository === null) return null;
+      const parts = fragment.split('&');
+      const ref = (parts[0] ?? '').trim();
+      let path = '';
+      for (const part of parts.slice(1)) {
+        if (part.startsWith('path:/')) path = part.slice('path:/'.length);
+      }
+      return { ...repository, ref, path };
+    }
+
+    function gitSourceCoordinates(task) {
+      const fromSource = githubRepoFromUrl(task.sourceUrl);
+      const parsedSpec = parseGithubInstallSpec(task.spec);
+      let owner = '';
+      let repo = '';
+      let ref = '';
+      let path = '';
+      if (fromSource !== null) {
+        owner = fromSource.owner;
+        repo = fromSource.repo;
+        ref = typeof task.sourceCommit === 'string' ? task.sourceCommit : '';
+        path = typeof task.sourcePath === 'string' ? task.sourcePath : '';
+        if (ref === '' && parsedSpec !== null) {
+          ref = parsedSpec.ref;
+          if (path === '') path = parsedSpec.path;
+        }
+      } else if (parsedSpec !== null) {
+        owner = parsedSpec.owner;
+        repo = parsedSpec.repo;
+        ref = parsedSpec.ref;
+        path = parsedSpec.path;
+      } else {
+        return null;
+      }
+      if (!FULL_GIT_COMMIT.test(ref)) return null;
+      return { owner, repo, ref, path };
+    }
+
+    function encodeRepositoryPath(path) {
+      return String(path ?? '')
+        .replace(/^\/+|\/+$/gu, '')
+        .split('/')
+        .filter(part => part !== '' && part !== '.' && part !== '..')
+        .map(part => encodeURIComponent(part))
+        .join('/');
+    }
+
+    async function fetchWithTimeout(url, timeoutMs = 7000) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => {
+        try { controller.abort(); } catch { /* already aborted */ }
+      }, timeoutMs);
+      try {
+        return await fetch(url, { signal: controller.signal, cache: 'no-store' });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function checkGitPluginManifest(coordinates) {
+      const path = encodeRepositoryPath(coordinates.path);
+      const manifestPath = path === '' ? 'package.json' : `${path}/package.json`;
+      const owner = encodeURIComponent(coordinates.owner);
+      const repo = encodeURIComponent(coordinates.repo);
+      const ref = encodeURIComponent(coordinates.ref);
+      const urls = [
+        `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${manifestPath}`,
+        `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${ref}/${manifestPath}`,
+      ];
+      let missing = 0;
+      for (const url of urls) {
+        let response;
+        try {
+          response = await fetchWithTimeout(url);
+        } catch {
+          continue;
+        }
+        if (response.status === 404) {
+          missing += 1;
+          if (missing >= 2) return { ok: false, errorCode: 'not-plugin-missing' };
+          continue;
+        }
+        if (!response.ok) continue;
+        let manifest;
+        try {
+          manifest = await response.json();
+        } catch {
+          continue;
+        }
+        if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) continue;
+        const bundle = manifest.dsh !== null && typeof manifest.dsh === 'object' ? manifest.dsh.bundle : undefined;
+        if (bundle !== undefined && bundle !== null) return { ok: true };
+        return { ok: false, errorCode: 'not-plugin-manifest' };
+      }
+      // GitHub's contents API is the third check for the case where one CDN is unreachable.
+      try {
+        const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${manifestPath}?ref=${ref}`;
+        const response = await fetchWithTimeout(apiUrl);
+        if (response.status === 404) {
+          missing += 1;
+          if (missing >= 2) return { ok: false, errorCode: 'not-plugin-missing' };
+        } else if (response.ok) {
+          const payload = await response.json();
+          if (payload !== null && typeof payload === 'object' && typeof payload.content === 'string' && payload.encoding === 'base64') {
+            let manifest;
+            try {
+              manifest = JSON.parse(decodeBase64Text(payload.content));
+            } catch {
+              manifest = undefined;
+            }
+            if (manifest !== null && typeof manifest === 'object' && !Array.isArray(manifest)) {
+              const bundle = manifest.dsh !== null && typeof manifest.dsh === 'object' ? manifest.dsh.bundle : undefined;
+              if (bundle !== undefined && bundle !== null) return { ok: true };
+              return { ok: false, errorCode: 'not-plugin-manifest' };
+            }
+          }
+        }
+      } catch {
+        // Inconclusive; let the Host's installer be the judge.
+      }
+      // Network/HTTP failures are inconclusive; let the Host's installer be the judge.
+      return { ok: true };
+    }
+
     function makeInstallTask(request) {
       const source = request !== null && typeof request === 'object' ? request : {};
       const name = typeof source.name === 'string' ? source.name : '';
@@ -2268,6 +2428,9 @@ window.__ModuleLoader__.load({
         version: typeof source.version === 'string' ? source.version : '',
         spec,
         sourceType: installSourceTypeOf(source.sourceType, spec),
+        sourceUrl: typeof source.sourceUrl === 'string' ? source.sourceUrl : '',
+        sourceCommit: typeof source.sourceCommit === 'string' ? source.sourceCommit : '',
+        sourcePath: typeof source.sourcePath === 'string' ? source.sourcePath : '',
         fallbackAttempted: false,
         npmFallback: false,
         registry: typeof source.registry === 'string' ? source.registry : '',
@@ -2308,6 +2471,9 @@ window.__ModuleLoader__.load({
         version: typeof raw.version === 'string' ? raw.version : '',
         spec: typeof raw.spec === 'string' ? raw.spec : '',
         sourceType: installSourceTypeOf(raw.sourceType, typeof raw.spec === 'string' ? raw.spec : ''),
+        sourceUrl: typeof raw.sourceUrl === 'string' ? raw.sourceUrl : '',
+        sourceCommit: typeof raw.sourceCommit === 'string' ? raw.sourceCommit : '',
+        sourcePath: typeof raw.sourcePath === 'string' ? raw.sourcePath : '',
         fallbackAttempted: raw.fallbackAttempted === true,
         npmFallback: raw.npmFallback === true,
         registry: typeof raw.registry === 'string' ? raw.registry : '',
@@ -2375,6 +2541,9 @@ window.__ModuleLoader__.load({
           version: task.version,
           spec: task.spec,
           sourceType: task.sourceType,
+          sourceUrl: task.sourceUrl,
+          sourceCommit: task.sourceCommit,
+          sourcePath: task.sourcePath,
           fallbackAttempted: task.fallbackAttempted,
           npmFallback: task.npmFallback,
           registry: task.registry,
@@ -2419,12 +2588,16 @@ window.__ModuleLoader__.load({
 
     function installTaskStageLabel(task, t) {
       if (task.status === 'queued') return t('installStageQueued');
-      if (task.status === 'connecting') return t('installStageConnecting');
+      if (task.status === 'connecting') return task.stage === 'checking' ? t('installStageChecking') : t('installStageConnecting');
       if (task.status === 'cancelling') return t('installDialogCancelling');
       if (task.status === 'applying') return t('installStageApplying');
       if (task.status === 'needs-approval') return t('installStageNeedsApproval');
       if (task.status === 'unknown') return t('installStageUnknown');
-      if (task.status === 'error') return t('installDialogFailed');
+      if (task.status === 'error') {
+        return task.errorCode === 'not-plugin-missing' || task.errorCode === 'not-plugin-manifest'
+          ? t('installStageNotPlugin')
+          : t('installDialogFailed');
+      }
       if (task.status === 'done') return task.restartRequired ? t('installDialogDoneRestart') : t('installDialogDone');
       if (task.building || task.stage === 'preparing') return t('installStagePreparing');
       if (task.packagesAdded > 0 && task.packagesTotal > 0 && task.packagesAdded < task.packagesTotal) return t('installStageDownloading');
@@ -2555,10 +2728,11 @@ window.__ModuleLoader__.load({
 
     async function runInstallTask(task) {
       const manager = installPluginManager();
+      const coordinates = isGitSourceTask(task) ? gitSourceCoordinates(task) : null;
       const requestId = newInstallId('install');
       task.requestId = requestId;
       task.status = 'connecting';
-      task.stage = 'connecting';
+      task.stage = coordinates === null ? 'connecting' : 'checking';
       task.progress = 0.03;
       task.indeterminate = true;
       task.building = false;
@@ -2578,6 +2752,21 @@ window.__ModuleLoader__.load({
         if (manager === undefined || manager === null || typeof manager.installBundle !== 'function') {
           installTaskFailed(task, 'no-manager', '');
           return;
+        }
+        if (coordinates !== null) {
+          const checked = await checkGitPluginManifest(coordinates);
+          if (!installTaskState.tasks.includes(task)) return;
+          if (task.cancelling) {
+            removeInstallTask(task.id);
+            return;
+          }
+          if (!checked.ok) {
+            installTaskFailed(task, checked.errorCode, '');
+            return;
+          }
+          task.stage = 'connecting';
+          task.updatedAt = Date.now();
+          emitInstallTasks();
         }
         const answer = await manager.installBundle(task.spec, {
           enabled: true,
@@ -2994,6 +3183,7 @@ window.__ModuleLoader__.load({
       const failed = task.status === 'error';
       const unknown = task.status === 'unknown';
       const done = task.status === 'done';
+      const notPluginError = failed && (task.errorCode === 'not-plugin-missing' || task.errorCode === 'not-plugin-manifest');
       const showProgress = active || done;
       const determinate = showProgress && !queued && !task.cancelling && !task.indeterminate;
       const progress = Number.isFinite(task.progress) ? Math.max(0, Math.min(1, task.progress)) : 0;
@@ -3002,7 +3192,11 @@ window.__ModuleLoader__.load({
       const detail = installTaskDetail(task, now, t);
       const rawError = task.errorCode === 'no-manager'
         ? t('installDialogNoManager')
-        : task.error || (unknown ? '' : t('installDialogFailed'));
+        : task.errorCode === 'not-plugin-missing'
+          ? t('installNotPluginMissing')
+          : task.errorCode === 'not-plugin-manifest'
+            ? t('installNotPluginManifest')
+            : task.error || (unknown ? '' : t('installDialogFailed'));
       const fallbackNote = task.npmFallback
         ? (done
             ? t('installNpmFallbackDoneNote', { spec: task.spec })
@@ -3023,7 +3217,7 @@ window.__ModuleLoader__.load({
         buttons.push(h('button', { key: 'approve', type: 'button', className: 'dsh-store-taskAction is-primary', onClick: () => onApprove(task.id) }, t('installDialogAllowScripts')));
       } else if (failed || unknown) {
         buttons.push(h('button', { key: 'dismiss', type: 'button', className: 'dsh-store-taskAction', onClick: () => onDismiss(task.id) }, t('installDismissAction')));
-        buttons.push(h('button', { key: 'retry', type: 'button', className: 'dsh-store-taskAction is-primary', onClick: () => onRetry(task.id) }, t('installDialogRetry')));
+        if (!notPluginError) buttons.push(h('button', { key: 'retry', type: 'button', className: 'dsh-store-taskAction is-primary', onClick: () => onRetry(task.id) }, t('installDialogRetry')));
       } else if (done) {
         buttons.push(h('button', { key: 'dismiss', type: 'button', className: 'dsh-store-taskAction', onClick: () => onDismiss(task.id) }, t('installDismissAction')));
       }
