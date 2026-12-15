@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 — 2026-12-15
+
+- **Background installs.** Confirming an install now closes the dialog and runs in the background on every Store surface (sidebar panel, full Store page, and **Plugins → Store**). You can keep browsing cards, open plugin details, switch tabs, and scroll while pnpm runs.
+- **Sticky Downloads dock with live progress.** Each task shows the plugin, its stage, a progress bar, package counts when pnpm reports them, elapsed time, and the latest log line. Host install phases and streamed pnpm output drive the bar: `added/total` package counts give a determinate percentage, while connecting, Git preparation/builds, retries, and applying use labelled indeterminate stages. `Preparing package…` is expected for Git plugins with install scripts because pnpm exposes no byte totals; the elapsed timer and log line show activity.
+- **Install queue.** Starting another install while one is running queues it; it starts automatically when the current task settles. Busy cards and detail actions show **Installing…** and are disabled.
+- **Approval, failure, retry, and cancellation in the dock.** Blocked install scripts are listed with **Allow scripts and retry**; failures show the Host diagnostic with **Try again** and **Dismiss**; running tasks can be cancelled and queued tasks removed. Completion and restart-required results are reported per task.
+- **Resilient background state.** Unfinished tasks persist in `dsh-store:v1:install-tasks` and reattach with `waitForInstall` after a Store close/reopen or browser reload; requests the Host no longer remembers (for example after a DSH restart) are reported as **Install status unknown** instead of vanishing.
+- **Compatibility.** The installer prefers the background manager whenever `remote.pluginManager` exists, still accepts Remote-wrapped and legacy direct `ChangeResult` replies and `pendingBuilds` from failed results or Remote errors, and keeps the native install callback as a fallback for older Hosts. The Plugins page's official plugin-manager dialogs (outside the Store tab) are unchanged.
+- Verified with task-state tests (progress phases, split log chunks, queueing, approval, cancel, retry, restore, missing manager/events) and a browser UI harness (confirm, background browsing, queue, sticky dock at multiple widths, approval, cancel, error/retry, and reload recovery).
+
 ## 0.3.1 — 2026-12-15
 
 - **Previews are now real README images everywhere.** Cards and the Today hero read the source repository README directly in the browser from the jsDelivr GitHub mirror (`main`, `master`, then the pinned commit), so previews no longer depend on the Host's raw-GitHub access or the unauthenticated GitHub API quota. The Host README route, a browser GitHub API read, and the Host detail document remain as fallbacks.

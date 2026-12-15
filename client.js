@@ -32,6 +32,7 @@ window.__ModuleLoader__.load({
       consent: 'dsh-store:v1:consent',
       feed: 'dsh-store:v1:feed',
       hideUnavailable: 'dsh-store:v1:hide-unavailable',
+      installTasks: 'dsh-store:v1:install-tasks',
     };
 
     const STRINGS = {
@@ -125,10 +126,8 @@ window.__ModuleLoader__.load({
         installDialogAction: 'Install',
         installDialogCancel: 'Cancel',
         installDialogInstalling: 'Installing…',
-        installDialogBusy: 'This may take a moment while pnpm runs.',
         installDialogDone: 'Installed',
         installDialogDoneRestart: 'Installed. Restart DSH to finish loading it.',
-        installDialogDoneNote: 'The plugin is now installed in your profile.',
         installDialogFailed: 'Could not install this plugin.',
         installDialogClose: 'Close',
         installDialogRetry: 'Try again',
@@ -137,6 +136,24 @@ window.__ModuleLoader__.load({
         installDialogScripts: 'Install scripts were blocked:',
         installDialogAllowScripts: 'Allow scripts and retry',
         installDialogNoManager: 'The plugin manager is unavailable.',
+        installDialogBackgroundNote: 'It keeps running in the background, so you can close this dialog and keep browsing.',
+        installQueueTitle: 'Downloads',
+        installQueueAria: 'Background installs',
+        installQueueActive: '{count} active',
+        installQueueWaiting: '{count} waiting',
+        installQueueNote: 'Installs run in the background. You can keep browsing.',
+        installStageQueued: 'Waiting to start…',
+        installStageConnecting: 'Connecting to source…',
+        installStageDownloading: 'Downloading packages…',
+        installStagePreparing: 'Preparing package…',
+        installStageNeedsApproval: 'Waiting for approval',
+        installStageUnknown: 'Install status unknown',
+        installPackages: '{done}/{total} packages',
+        installProgressLabel: 'Download progress',
+        installDismissAction: 'Dismiss',
+        installUnknownNote: 'The install may have finished, or the Host restarted. Check the Plugins page before retrying.',
+        durationSeconds: '{seconds}s',
+        durationMinutes: '{minutes}m {seconds}s',
       },
       zh: {
         title: '商店',
@@ -228,10 +245,8 @@ window.__ModuleLoader__.load({
         installDialogAction: '安装',
         installDialogCancel: '取消',
         installDialogInstalling: '正在安装…',
-        installDialogBusy: 'pnpm 运行期间可能需要一些时间。',
         installDialogDone: '安装完成',
         installDialogDoneRestart: '安装完成。重启 DSH 后生效。',
-        installDialogDoneNote: '插件已安装到你的配置中。',
         installDialogFailed: '无法安装此插件。',
         installDialogClose: '关闭',
         installDialogRetry: '重试',
@@ -240,6 +255,24 @@ window.__ModuleLoader__.load({
         installDialogScripts: '以下安装脚本被拦截：',
         installDialogAllowScripts: '允许脚本并重试',
         installDialogNoManager: '插件管理器不可用。',
+        installDialogBackgroundNote: '安装会在后台继续，你可以关闭此对话框继续浏览。',
+        installQueueTitle: '下载',
+        installQueueAria: '后台安装任务',
+        installQueueActive: '{count} 个进行中',
+        installQueueWaiting: '{count} 个等待中',
+        installQueueNote: '安装在后台进行，你可以继续浏览。',
+        installStageQueued: '等待开始…',
+        installStageConnecting: '正在连接来源…',
+        installStageDownloading: '正在下载软件包…',
+        installStagePreparing: '正在准备插件包…',
+        installStageNeedsApproval: '等待确认',
+        installStageUnknown: '安装状态未知',
+        installPackages: '{done}/{total} 个软件包',
+        installProgressLabel: '下载进度',
+        installDismissAction: '关闭',
+        installUnknownNote: '安装可能已完成，或 Host 已重启。重试前请先检查“插件”页。',
+        durationSeconds: '{seconds} 秒',
+        durationMinutes: '{minutes} 分 {seconds} 秒',
       },
     };
 
@@ -1826,7 +1859,7 @@ window.__ModuleLoader__.load({
           : null);
     }
 
-    function EntryAction({ entry, title, t, install, openPackage, onAction }) {
+    function EntryAction({ entry, title, t, install, openPackage, onAction, busy = false }) {
       const status = entry.installation?.status ?? 'not-installed';
       const version = entry.primaryVersion;
       const compatibility = version?.compatibility;
@@ -1846,6 +1879,14 @@ window.__ModuleLoader__.load({
           });
         }
       };
+      if (busy) {
+        return h('button', {
+          type: 'button',
+          className: 'dsh-store-action is-busy',
+          disabled: true,
+          'aria-busy': true,
+        }, t('installDialogInstalling'));
+      }
       if (status !== 'not-installed' && status !== 'provided') {
         return h('button', {
           type: 'button',
@@ -1912,7 +1953,7 @@ window.__ModuleLoader__.load({
         h('dd', null, row.value)));
     }
 
-    function EntryDetail({ entry, t, ctx, install, openPackage, onBack, onAction }) {
+    function EntryDetail({ entry, t, ctx, install, openPackage, onBack, onAction, installingNames }) {
       const title = displayTitle(entry, ctx);
       const description = displayDescription(entry, ctx);
       const parts = packageParts(entry.name);
@@ -1947,7 +1988,7 @@ window.__ModuleLoader__.load({
                 typeof entry.categoryTitle === 'string' && entry.categoryTitle !== ''
                   ? h(CategoryBadge, { label: entry.categoryTitle })
                   : null)),
-            h(EntryAction, { entry, title, t, install, openPackage, onAction })),
+            h(EntryAction, { entry, title, t, install, openPackage, onAction, busy: installingNames?.has(entry.name) === true })),
           description !== '' || !hasReadme
             ? h('p', { className: 'dsh-store-detailDescription' }, description === '' ? t('noDescription') : description)
             : null,
@@ -2012,7 +2053,7 @@ window.__ModuleLoader__.load({
               h(FactRows, { entry, t, ctx })))));
     }
 
-    function PreviewCard({ entry, t, ctx, install, openPackage, onOpen, onAction, sourceUrl, rank, eager = false }) {
+    function PreviewCard({ entry, t, ctx, install, openPackage, onOpen, onAction, sourceUrl, rank, eager = false, installingNames }) {
       const [rootRef, inView] = useInView();
       const tone = categoryTone(entry);
       const title = displayTitle(entry, ctx);
@@ -2060,10 +2101,10 @@ window.__ModuleLoader__.load({
           typeof entry.categoryTitle === 'string' && entry.categoryTitle !== ''
             ? h(CategoryBadge, { label: entry.categoryTitle })
             : h('span', { className: 'dsh-store-grow' }),
-          h(EntryAction, { entry, title, t, install, openPackage, onAction })));
+          h(EntryAction, { entry, title, t, install, openPackage, onAction, busy: installingNames?.has(entry.name) === true })));
     }
 
-    function TodayHero({ entry, t, ctx, install, openPackage, onOpen, onAction, sourceUrl }) {
+    function TodayHero({ entry, t, ctx, install, openPackage, onOpen, onAction, sourceUrl, installingNames }) {
       const tone = categoryTone(entry);
       const title = displayTitle(entry, ctx);
       const parts = packageParts(entry.name);
@@ -2107,180 +2148,906 @@ window.__ModuleLoader__.load({
               : null),
           h(EntryMedia, { data, t, canLoad, variant: 'hero' })),
         h('div', { className: 'dsh-store-todayHeroActions' },
-          h(EntryAction, { entry, title, t, install, openPackage, onAction }),
+          h(EntryAction, { entry, title, t, install, openPackage, onAction, busy: installingNames?.has(entry.name) === true }),
           h('button', { type: 'button', className: 'dsh-store-linkButton', onClick: () => onOpen(entry) }, t('details'))));
     }
 
-    function InstallDialog({ request, t, ctx, onClose, onInstalled }) {
-      const dialogRef = useRef(null);
-      const mountedRef = useRef(true);
-      const requestIdRef = useRef('');
-      const [phase, setPhase] = useState('confirm');
-      const [error, setError] = useState('');
-      const [pendingBuilds, setPendingBuilds] = useState([]);
-      const [restartRequired, setRestartRequired] = useState(false);
-      const [cancelling, setCancelling] = useState(false);
+    // ---- Background installs -------------------------------------------------
 
+    const INSTALL_ACTIVE_STATUSES = new Set(['queued', 'connecting', 'installing', 'applying', 'cancelling']);
+    const INSTALL_RUNNING_STATUSES = new Set(['connecting', 'installing', 'applying', 'cancelling']);
+    const INSTALL_UNSETTLED_STATUSES = new Set(['queued', 'connecting', 'installing', 'applying', 'cancelling', 'needs-approval']);
+    const INSTALL_SETTLED_STATUSES = new Set(['done', 'error', 'unknown']);
+    const INSTALL_PERSISTED_STATUSES = new Set(['queued', 'connecting', 'installing', 'applying', 'cancelling', 'needs-approval']);
+
+    const installTaskState = {
+      tasks: [],
+      listeners: new Set(),
+      activeId: null,
+      runtime: null,
+      restored: false,
+      emitTimer: null,
+    };
+    const installLogBuffers = new Map();
+
+    function newInstallId(prefix = 'install') {
+      try {
+        if (typeof globalThis.crypto?.randomUUID === 'function') return `${prefix}-${globalThis.crypto.randomUUID()}`;
+      } catch {
+        // Fall through to the timestamp id.
+      }
+      return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+
+    function installTaskById(id) {
+      return installTaskState.tasks.find(task => task.id === id);
+    }
+
+    function installTaskByRequest(requestId) {
+      if (typeof requestId !== 'string' || requestId === '') return undefined;
+      return installTaskState.tasks.find(task => task.requestId === requestId);
+    }
+
+    function openInstallTaskFor(name) {
+      if (typeof name !== 'string' || name === '') return undefined;
+      return installTaskState.tasks.find(task => task.name === name && INSTALL_UNSETTLED_STATUSES.has(task.status));
+    }
+
+    function makeInstallTask(request) {
+      const source = request !== null && typeof request === 'object' ? request : {};
+      const name = typeof source.name === 'string' ? source.name : '';
+      const title = typeof source.title === 'string' && source.title !== '' ? source.title : name;
+      return {
+        id: newInstallId('task'),
+        requestId: '',
+        name,
+        title,
+        version: typeof source.version === 'string' ? source.version : '',
+        spec: typeof source.spec === 'string' ? source.spec : '',
+        registry: typeof source.registry === 'string' ? source.registry : '',
+        status: 'queued',
+        stage: 'queued',
+        progress: 0,
+        indeterminate: false,
+        packagesTotal: 0,
+        packagesAdded: 0,
+        packagesDownloaded: 0,
+        building: false,
+        lastLog: '',
+        error: '',
+        errorCode: '',
+        pendingBuilds: [],
+        approvedBuilds: [],
+        restartRequired: false,
+        cancelling: false,
+        queuedAt: Date.now(),
+        startedAt: 0,
+        updatedAt: Date.now(),
+      };
+    }
+
+    function restoreInstallTask(raw) {
+      const base = makeInstallTask(raw);
+      const status = INSTALL_PERSISTED_STATUSES.has(raw.status) ? raw.status : 'queued';
+      const finite = (value, fallback, maximum = Number.MAX_SAFE_INTEGER) => Number.isFinite(value)
+        ? Math.max(0, Math.min(maximum, value))
+        : fallback;
+      const strings = values => Array.isArray(values) ? values.filter(value => typeof value === 'string' && value !== '') : [];
+      return {
+        ...base,
+        id: typeof raw.id === 'string' && raw.id !== '' ? raw.id : base.id,
+        requestId: typeof raw.requestId === 'string' ? raw.requestId : '',
+        name: typeof raw.name === 'string' ? raw.name : '',
+        title: typeof raw.title === 'string' && raw.title !== '' ? raw.title : base.title,
+        version: typeof raw.version === 'string' ? raw.version : '',
+        spec: typeof raw.spec === 'string' ? raw.spec : '',
+        registry: typeof raw.registry === 'string' ? raw.registry : '',
+        status,
+        stage: typeof raw.stage === 'string' && raw.stage !== '' ? raw.stage : (status === 'needs-approval' ? 'needsApproval' : 'queued'),
+        progress: finite(raw.progress, 0, 1),
+        indeterminate: raw.indeterminate === true,
+        packagesTotal: finite(raw.packagesTotal, 0),
+        packagesAdded: finite(raw.packagesAdded, 0),
+        packagesDownloaded: finite(raw.packagesDownloaded, 0),
+        building: raw.building === true,
+        lastLog: typeof raw.lastLog === 'string' ? raw.lastLog : '',
+        error: typeof raw.error === 'string' ? raw.error : '',
+        errorCode: typeof raw.errorCode === 'string' ? raw.errorCode : '',
+        pendingBuilds: strings(raw.pendingBuilds),
+        approvedBuilds: strings(raw.approvedBuilds),
+        restartRequired: raw.restartRequired === true,
+        cancelling: raw.cancelling === true,
+        queuedAt: Number.isFinite(raw.queuedAt) ? raw.queuedAt : base.queuedAt,
+        startedAt: Number.isFinite(raw.startedAt) ? raw.startedAt : 0,
+        updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : Date.now(),
+      };
+    }
+
+    function installTaskSnapshot() {
+      return installTaskState.tasks.map(task => ({
+        ...task,
+        pendingBuilds: [...task.pendingBuilds],
+        approvedBuilds: [...task.approvedBuilds],
+      }));
+    }
+
+    function subscribeInstallTasks(listener) {
+      installTaskState.listeners.add(listener);
+      return () => { installTaskState.listeners.delete(listener); };
+    }
+
+    function emitInstallTasks() {
+      const snapshot = installTaskSnapshot();
+      for (const listener of [...installTaskState.listeners]) {
+        try {
+          listener(snapshot);
+        } catch {
+          // One mounted Store cannot break the others or the background task.
+        }
+      }
+    }
+
+    function scheduleInstallEmit() {
+      if (installTaskState.emitTimer !== null) return;
+      installTaskState.emitTimer = setTimeout(() => {
+        installTaskState.emitTimer = null;
+        emitInstallTasks();
+      }, 140);
+    }
+
+    function persistInstallTasks() {
+      const saved = installTaskState.tasks
+        .filter(task => INSTALL_PERSISTED_STATUSES.has(task.status))
+        .map(task => ({
+          id: task.id,
+          requestId: task.requestId,
+          name: task.name,
+          title: task.title,
+          version: task.version,
+          spec: task.spec,
+          registry: task.registry,
+          status: task.status,
+          stage: task.stage,
+          progress: task.progress,
+          indeterminate: task.indeterminate,
+          packagesTotal: task.packagesTotal,
+          packagesAdded: task.packagesAdded,
+          packagesDownloaded: task.packagesDownloaded,
+          building: task.building,
+          lastLog: task.lastLog,
+          error: task.error,
+          errorCode: task.errorCode,
+          pendingBuilds: [...task.pendingBuilds],
+          approvedBuilds: [...task.approvedBuilds],
+          restartRequired: task.restartRequired,
+          cancelling: task.cancelling,
+          queuedAt: task.queuedAt,
+          startedAt: task.startedAt,
+          updatedAt: task.updatedAt,
+        }));
+      if (saved.length === 0) removeStored(STORAGE.installTasks);
+      else writeStored(STORAGE.installTasks, saved);
+    }
+
+    function installPluginManager() {
+      const runtime = installTaskState.runtime;
+      if (runtime === null || runtime === undefined) return undefined;
+      return runtime.remote?.pluginManager;
+    }
+
+    function removeInstallTask(id) {
+      const index = installTaskState.tasks.findIndex(task => task.id === id);
+      if (index === -1) return;
+      installTaskState.tasks.splice(index, 1);
+      installLogBuffers.delete(id);
+      if (installTaskState.activeId === id) installTaskState.activeId = null;
+      persistInstallTasks();
+      emitInstallTasks();
+    }
+
+    function installTaskStageLabel(task, t) {
+      if (task.status === 'queued') return t('installStageQueued');
+      if (task.status === 'connecting') return t('installStageConnecting');
+      if (task.status === 'cancelling') return t('installDialogCancelling');
+      if (task.status === 'applying') return t('installStageApplying');
+      if (task.status === 'needs-approval') return t('installStageNeedsApproval');
+      if (task.status === 'unknown') return t('installStageUnknown');
+      if (task.status === 'error') return t('installDialogFailed');
+      if (task.status === 'done') return task.restartRequired ? t('installDialogDoneRestart') : t('installDialogDone');
+      if (task.building || task.stage === 'preparing') return t('installStagePreparing');
+      if (task.packagesAdded > 0 && task.packagesTotal > 0 && task.packagesAdded < task.packagesTotal) return t('installStageDownloading');
+      if (task.packagesAdded > 0 || task.stage === 'installing') return t('installDialogInstalling');
+      return t('installStageDownloading');
+    }
+
+    function installTaskElapsed(task, now, t) {
+      if (!Number.isFinite(task.startedAt) || task.startedAt <= 0) return '';
+      const seconds = Math.max(0, Math.floor((now - task.startedAt) / 1000));
+      const minutes = Math.floor(seconds / 60);
+      const rest = seconds % 60;
+      return minutes > 0
+        ? t('durationMinutes', { minutes, seconds: rest })
+        : t('durationSeconds', { seconds: rest });
+    }
+
+    function installTaskDetail(task, now, t) {
+      if (!INSTALL_ACTIVE_STATUSES.has(task.status)) return '';
+      const parts = [];
+      if (task.packagesTotal > 0 && task.packagesAdded > 0) {
+        parts.push(t('installPackages', {
+          done: Math.min(task.packagesAdded, task.packagesTotal),
+          total: task.packagesTotal,
+        }));
+      }
+      if (INSTALL_RUNNING_STATUSES.has(task.status)) {
+        const elapsed = installTaskElapsed(task, now, t);
+        if (elapsed !== '') parts.push(elapsed);
+      }
+      return parts.join(' · ');
+    }
+
+    function pendingBuildsOf(error) {
+      const details = error?.details;
+      if (details !== null && typeof details === 'object' && Array.isArray(details.pendingBuilds)) {
+        return details.pendingBuilds.filter(value => typeof value === 'string' && value !== '');
+      }
+      return [];
+    }
+
+    function installTaskNeedsApproval(task, builds) {
+      installLogBuffers.delete(task.id);
+      task.status = 'needs-approval';
+      task.stage = 'needsApproval';
+      task.pendingBuilds = [...builds];
+      task.approvedBuilds = [];
+      task.error = '';
+      task.errorCode = '';
+      task.cancelling = false;
+      task.indeterminate = false;
+      task.updatedAt = Date.now();
+      persistInstallTasks();
+      emitInstallTasks();
+    }
+
+    function installTaskFailed(task, errorCode, message) {
+      installLogBuffers.delete(task.id);
+      task.status = 'error';
+      task.stage = 'error';
+      task.errorCode = errorCode;
+      task.error = typeof message === 'string' ? message : '';
+      task.pendingBuilds = [];
+      task.cancelling = false;
+      task.indeterminate = false;
+      task.updatedAt = Date.now();
+      persistInstallTasks();
+      emitInstallTasks();
+    }
+
+    function installTaskSettleAnswer(task, answer) {
+      let result;
+      if (answer !== null && typeof answer === 'object' && Object.prototype.hasOwnProperty.call(answer, 'ok')) {
+        if (answer.ok !== true) {
+          if (task.cancelling) {
+            removeInstallTask(task.id);
+            return;
+          }
+          const pending = pendingBuildsOf(answer.error);
+          if (pending.length > 0) installTaskNeedsApproval(task, pending);
+          else installTaskFailed(task, 'error', answer.error?.message || answer.error?.code || '');
+          return;
+        }
+        result = answer.value;
+      } else {
+        result = answer;
+      }
+      if (result === null || result === undefined || typeof result !== 'object') {
+        if (task.cancelling) removeInstallTask(task.id);
+        else installTaskFailed(task, 'error', '');
+        return;
+      }
+      const pending = Array.isArray(result.pendingBuilds)
+        ? result.pendingBuilds.filter(value => typeof value === 'string' && value !== '')
+        : [];
+      if (result.application === 'failed' || result.application === 'cancelled') {
+        if (task.cancelling || result.application === 'cancelled') {
+          removeInstallTask(task.id);
+          return;
+        }
+        if (pending.length > 0) {
+          installTaskNeedsApproval(task, pending);
+          return;
+        }
+        const diagnostic = result.error?.diagnostic || result.error?.message || result.error?.code || '';
+        installTaskFailed(task, 'error', diagnostic);
+        return;
+      }
+      task.status = 'done';
+      installLogBuffers.delete(task.id);
+      task.stage = result.application === 'restart-required' ? 'doneRestart' : 'done';
+      task.restartRequired = result.application === 'restart-required';
+      task.progress = 1;
+      task.indeterminate = false;
+      task.building = false;
+      task.cancelling = false;
+      task.error = '';
+      task.errorCode = '';
+      task.pendingBuilds = [];
+      task.lastLog = '';
+      task.updatedAt = Date.now();
+      persistInstallTasks();
+      emitInstallTasks();
+    }
+
+    async function runInstallTask(task) {
+      const manager = installPluginManager();
+      const requestId = newInstallId('install');
+      task.requestId = requestId;
+      task.status = 'connecting';
+      task.stage = 'connecting';
+      task.progress = 0.03;
+      task.indeterminate = true;
+      task.building = false;
+      task.packagesTotal = 0;
+      task.packagesAdded = 0;
+      task.packagesDownloaded = 0;
+      task.lastLog = '';
+      task.error = '';
+      task.errorCode = '';
+      task.pendingBuilds = [];
+      task.cancelling = false;
+      task.startedAt = Date.now();
+      task.updatedAt = Date.now();
+      persistInstallTasks();
+      emitInstallTasks();
+      try {
+        if (manager === undefined || manager === null || typeof manager.installBundle !== 'function') {
+          installTaskFailed(task, 'no-manager', '');
+          return;
+        }
+        const answer = await manager.installBundle(task.spec, {
+          enabled: true,
+          requestId,
+          ...(task.registry !== '' ? { registry: task.registry } : {}),
+          ...(task.approvedBuilds.length > 0 ? { approvedBuilds: [...task.approvedBuilds] } : {}),
+        });
+        if (installTaskState.tasks.includes(task)) installTaskSettleAnswer(task, answer);
+      } catch (error) {
+        if (!installTaskState.tasks.includes(task)) return;
+        if (task.cancelling) removeInstallTask(task.id);
+        else installTaskFailed(task, 'error', messageOf(error));
+      } finally {
+        if (installTaskState.activeId === task.id) installTaskState.activeId = null;
+        pumpInstallTasks();
+      }
+    }
+
+    function pumpInstallTasks() {
+      if (installTaskState.activeId !== null) return;
+      const next = installTaskState.tasks.find(task => task.status === 'queued');
+      if (next === undefined) return;
+      installTaskState.activeId = next.id;
+      void runInstallTask(next);
+    }
+
+    function enqueueInstallTask(request, ctx) {
+      if (ctx !== undefined && ctx !== null) installTaskState.runtime = ctx;
+      const name = request !== null && typeof request === 'object' && typeof request.name === 'string' ? request.name : '';
+      const existing = openInstallTaskFor(name);
+      if (existing !== undefined) {
+        emitInstallTasks();
+        return existing;
+      }
+      installTaskState.tasks = installTaskState.tasks.filter(task => !(task.name === name && INSTALL_SETTLED_STATUSES.has(task.status)));
+      const task = makeInstallTask(request);
+      installTaskState.tasks.push(task);
+      persistInstallTasks();
+      emitInstallTasks();
+      pumpInstallTasks();
+      return task;
+    }
+
+    function cancelInstallTask(id) {
+      const task = installTaskById(id);
+      if (task === undefined) return;
+      if (task.status === 'queued' || task.status === 'needs-approval') {
+        removeInstallTask(id);
+        return;
+      }
+      if (!INSTALL_RUNNING_STATUSES.has(task.status) || task.cancelling) return;
+      task.cancelling = true;
+      task.status = 'cancelling';
+      task.stage = 'cancelling';
+      task.indeterminate = true;
+      task.updatedAt = Date.now();
+      persistInstallTasks();
+      emitInstallTasks();
+      const manager = installPluginManager();
+      if (manager !== undefined && manager !== null && typeof manager.cancelInstall === 'function') {
+        try {
+          const cancellation = manager.cancelInstall(task.requestId);
+          if (cancellation !== null && cancellation !== undefined && typeof cancellation.catch === 'function') {
+            cancellation.catch(() => { /* The original install promise settles on its own. */ });
+          }
+        } catch {
+          // The original install promise settles on its own.
+        }
+      }
+    }
+
+    function approveInstallTask(id) {
+      const task = installTaskById(id);
+      if (task === undefined || task.status !== 'needs-approval' || task.pendingBuilds.length === 0) return;
+      task.approvedBuilds = [...task.pendingBuilds];
+      task.pendingBuilds = [];
+      task.status = 'queued';
+      task.stage = 'queued';
+      task.progress = 0;
+      task.indeterminate = false;
+      task.error = '';
+      task.errorCode = '';
+      task.requestId = '';
+      task.building = false;
+      task.startedAt = 0;
+      task.updatedAt = Date.now();
+      persistInstallTasks();
+      emitInstallTasks();
+      pumpInstallTasks();
+    }
+
+    function retryInstallTask(id) {
+      const task = installTaskById(id);
+      if (task === undefined || (task.status !== 'error' && task.status !== 'unknown')) return;
+      task.status = 'queued';
+      task.stage = 'queued';
+      task.progress = 0;
+      task.indeterminate = false;
+      task.error = '';
+      task.errorCode = '';
+      task.pendingBuilds = [];
+      task.cancelling = false;
+      task.requestId = '';
+      task.building = false;
+      task.startedAt = 0;
+      task.updatedAt = Date.now();
+      persistInstallTasks();
+      emitInstallTasks();
+      pumpInstallTasks();
+    }
+
+    function dismissInstallTask(id) {
+      const task = installTaskById(id);
+      if (task === undefined) return;
+      if (INSTALL_RUNNING_STATUSES.has(task.status) || task.status === 'queued') return;
+      removeInstallTask(id);
+    }
+
+    function stripTerminalCodes(value) {
+      return String(value ?? '')
+        .replace(/\u001b\[[0-?]*[ -/]*[@-~]/gu, '')
+        .replace(/\u001b\][^\u0007]*(?:\u0007|\u001b\\)/gu, '');
+    }
+
+    function recomputeInstallProgress(task) {
+      if (task.status === 'cancelling') {
+        task.indeterminate = true;
+        return;
+      }
+      if (task.status === 'applying') {
+        task.stage = 'applying';
+        task.progress = Math.max(task.progress, 0.94);
+        task.indeterminate = false;
+        return;
+      }
+      if (task.building) {
+        task.stage = 'preparing';
+        task.indeterminate = true;
+        task.progress = Math.max(task.progress, 0.35);
+        return;
+      }
+      if (task.packagesTotal > 0 && task.packagesAdded > 0) {
+        const fraction = Math.min(1, task.packagesAdded / task.packagesTotal);
+        task.stage = fraction >= 1 ? 'installing' : 'downloading';
+        task.progress = Math.max(task.progress, Math.min(0.86, 0.12 + 0.74 * fraction));
+        task.indeterminate = false;
+        return;
+      }
+      if (task.packagesTotal > 0 && task.packagesDownloaded > 0) {
+        task.stage = 'downloading';
+        task.progress = Math.max(task.progress, 0.12);
+        task.indeterminate = true;
+        return;
+      }
+      task.indeterminate = true;
+      if (task.status === 'installing') task.stage = 'downloading';
+      task.progress = Math.max(task.progress, 0.08);
+    }
+
+    function installTaskIngestLog(task, rawText) {
+      if (typeof rawText !== 'string' || rawText === '') return;
+      const clean = stripTerminalCodes(rawText).replace(/\r/gu, '\n');
+      const combined = (installLogBuffers.get(task.id) ?? '') + clean;
+      const segments = combined.split('\n');
+      const remainder = segments.pop() ?? '';
+      if (remainder === '') installLogBuffers.delete(task.id);
+      else installLogBuffers.set(task.id, remainder.length > 8192 ? remainder.slice(-8192) : remainder);
+      const lines = segments.map(line => line.trim()).filter(line => line !== '');
+      const last = lines.length > 0 ? lines[lines.length - 1] : remainder.trim();
+      if (typeof last === 'string' && last !== '') task.lastLog = last.slice(0, 240);
+      if (lines.length === 0) {
+        task.updatedAt = Date.now();
+        scheduleInstallEmit();
+        return;
+      }
+      let progressChanged = false;
+      for (const line of lines) {
+        const nested = /\bpnpm-install\b/u.test(line) || /(?:^|\s)\. prepare:/u.test(line);
+        if (nested) {
+          if (!task.building) {
+            task.building = true;
+            progressChanged = true;
+          }
+          if (task.status !== 'cancelling' && task.status !== 'applying' && task.stage !== 'preparing') {
+            task.stage = 'preparing';
+            progressChanged = true;
+          }
+          continue;
+        }
+        const packages = /\bPackages:\s*\+(\d+)/u.exec(line);
+        if (packages !== null) {
+          const total = Number.parseInt(packages[1], 10);
+          if (Number.isFinite(total) && total > 0) {
+            task.packagesTotal = Math.max(task.packagesTotal, total);
+            task.building = false;
+            progressChanged = true;
+          }
+        }
+        const progress = /\bProgress:\s*resolved\s+(\d+),\s*reused\s+(\d+),\s*downloaded\s+(\d+),\s*added\s+(\d+)/u.exec(line);
+        if (progress !== null) {
+          task.packagesDownloaded = Math.max(task.packagesDownloaded, Number.parseInt(progress[3], 10) || 0);
+          task.packagesAdded = Math.max(task.packagesAdded, Number.parseInt(progress[4], 10) || 0);
+          task.building = false;
+          progressChanged = true;
+        }
+      }
+      if (progressChanged) recomputeInstallProgress(task);
+      else if (task.status === 'installing' && task.stage !== 'preparing' && task.stage !== 'applying' && !task.packagesTotal) {
+        task.indeterminate = true;
+        task.progress = Math.max(task.progress, 0.08);
+      }
+      task.updatedAt = Date.now();
+      scheduleInstallEmit();
+    }
+
+    function installTaskStateEvent(progress) {
+      if (progress === null || typeof progress !== 'object' || typeof progress.requestId !== 'string') return;
+      const task = installTaskByRequest(progress.requestId);
+      if (task === undefined || INSTALL_SETTLED_STATUSES.has(task.status)) return;
+      if (progress.phase === 'cancelling') {
+        task.cancelling = true;
+        task.status = 'cancelling';
+        task.stage = 'cancelling';
+        task.indeterminate = true;
+      } else if (progress.phase === 'applying') {
+        if (!task.cancelling) {
+          task.status = 'applying';
+          task.stage = 'applying';
+          task.progress = Math.max(task.progress, 0.94);
+          task.indeterminate = false;
+        }
+      } else if (progress.phase === 'installing') {
+        if (!task.cancelling) {
+          task.status = 'installing';
+          if (task.stage === 'queued' || task.stage === 'connecting') task.stage = task.building ? 'preparing' : 'downloading';
+          task.progress = Math.max(task.progress, 0.08);
+          if (task.building) task.indeterminate = true;
+        }
+        if (progress.attempt !== null && typeof progress.attempt === 'object') {
+          task.attemptIndex = Number(progress.attempt.index) || 0;
+          task.attemptTotal = Number(progress.attempt.total) || 0;
+        }
+      }
+      task.updatedAt = Date.now();
+      persistInstallTasks();
+      emitInstallTasks();
+    }
+
+    function installTaskLogEvent(chunk) {
+      if (chunk === null || typeof chunk !== 'object' || typeof chunk.requestId !== 'string' || typeof chunk.text !== 'string') return;
+      const task = installTaskByRequest(chunk.requestId);
+      if (task === undefined || INSTALL_SETTLED_STATUSES.has(task.status)) return;
+      installTaskIngestLog(task, chunk.text);
+    }
+
+    async function reattachInstallTask(task) {
+      const manager = installPluginManager();
+      task.startedAt = task.startedAt > 0 ? task.startedAt : Date.now();
+      task.updatedAt = Date.now();
+      task.indeterminate = true;
+      if (task.status !== 'cancelling') {
+        task.status = 'installing';
+        if (task.stage === 'queued' || task.stage === 'connecting') task.stage = 'downloading';
+      }
+      emitInstallTasks();
+      try {
+        if (manager === undefined || manager === null || typeof manager.waitForInstall !== 'function') {
+          installTaskFailed(task, 'no-manager', '');
+          return;
+        }
+        const answer = await manager.waitForInstall(task.requestId);
+        if (!installTaskState.tasks.includes(task)) return;
+        let result;
+        if (answer !== null && typeof answer === 'object' && Object.prototype.hasOwnProperty.call(answer, 'ok')) {
+          if (answer.ok !== true) {
+            if (task.cancelling) removeInstallTask(task.id);
+            else installTaskFailed(task, 'error', answer.error?.message || answer.error?.code || '');
+            return;
+          }
+          result = answer.value;
+        } else {
+          result = answer;
+        }
+        if (result === null || result === undefined) {
+          if (task.cancelling) removeInstallTask(task.id);
+          else {
+            installLogBuffers.delete(task.id);
+            task.status = 'unknown';
+            task.stage = 'unknown';
+            task.indeterminate = false;
+            task.errorCode = 'unknown';
+            task.error = '';
+            task.finishedAt = Date.now();
+            task.updatedAt = Date.now();
+            persistInstallTasks();
+            emitInstallTasks();
+          }
+          return;
+        }
+        installTaskSettleAnswer(task, result);
+      } catch (error) {
+        if (!installTaskState.tasks.includes(task)) return;
+        if (task.cancelling) removeInstallTask(task.id);
+        else installTaskFailed(task, 'error', messageOf(error));
+      } finally {
+        if (installTaskState.activeId === task.id) installTaskState.activeId = null;
+        pumpInstallTasks();
+      }
+    }
+
+    function restoreInstallTasks() {
+      if (installTaskState.restored) return;
+      installTaskState.restored = true;
+      const saved = readStored(STORAGE.installTasks, []);
+      if (!Array.isArray(saved) || saved.length === 0) {
+        emitInstallTasks();
+        return;
+      }
+      let added = false;
+      for (const raw of saved) {
+        if (raw === null || typeof raw !== 'object' || typeof raw.name !== 'string' || typeof raw.spec !== 'string') continue;
+        const task = restoreInstallTask(raw);
+        if (installTaskState.tasks.some(existing => existing.id === task.id)) continue;
+        if (task.requestId !== '' && installTaskState.tasks.some(existing => existing.requestId === task.requestId)) continue;
+        installTaskState.tasks.push(task);
+        added = true;
+      }
+      if (!added) {
+        emitInstallTasks();
+        return;
+      }
+      const running = installTaskState.tasks.find(task => INSTALL_RUNNING_STATUSES.has(task.status));
+      if (running !== undefined) {
+        for (const task of installTaskState.tasks) {
+          if (task === running || !INSTALL_RUNNING_STATUSES.has(task.status)) continue;
+          task.status = 'queued';
+          task.stage = 'queued';
+          task.requestId = '';
+          task.cancelling = false;
+          task.indeterminate = false;
+        }
+        installTaskState.activeId = running.id;
+        emitInstallTasks();
+        void reattachInstallTask(running);
+        return;
+      }
+      emitInstallTasks();
+      pumpInstallTasks();
+    }
+
+    function attachInstallTasks(ctx) {
+      installTaskState.runtime = ctx;
+      const disposers = [];
+      const remote = ctx.remote;
+      if (remote !== null && remote !== undefined && typeof remote.$on === 'function') {
+        for (const [eventName, handler] of [
+          ['plugin-manager/install-log', installTaskLogEvent],
+          ['plugin-manager/install-state', installTaskStateEvent],
+        ]) {
+          try {
+            const result = remote.$on(eventName, handler);
+            if (typeof result === 'function') disposers.push(result);
+            else if (result !== null && result !== undefined && typeof result.dispose === 'function') disposers.push(() => result.dispose());
+          } catch {
+            // Older Hosts settle through the Remote reply even without streamed progress.
+          }
+        }
+      }
+      restoreInstallTasks();
+      return () => {
+        for (const dispose of disposers) {
+          try { dispose(); } catch { /* already gone */ }
+        }
+        if (installTaskState.runtime === ctx) installTaskState.runtime = null;
+      };
+    }
+
+    function useInstallTasks() {
+      const [tasks, setTasks] = useState(() => installTaskSnapshot());
       useEffect(() => {
-        mountedRef.current = true;
+        const update = snapshot => setTasks(snapshot);
+        const unsubscribe = subscribeInstallTasks(update);
+        setTasks(installTaskSnapshot());
+        return unsubscribe;
+      }, []);
+      return tasks;
+    }
+
+    function DownloadIcon({ size = 16 }) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true },
+        h('path', { d: 'M8 2v8m0 0 3-3m-3 3L5 7', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }),
+        h('path', { d: 'M2.5 12.5h11', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }));
+    }
+
+    function InstallTaskRow({ task, t, now, onCancel, onApprove, onRetry, onDismiss }) {
+      const active = INSTALL_ACTIVE_STATUSES.has(task.status);
+      const running = INSTALL_RUNNING_STATUSES.has(task.status);
+      const queued = task.status === 'queued';
+      const needsApproval = task.status === 'needs-approval';
+      const failed = task.status === 'error';
+      const unknown = task.status === 'unknown';
+      const done = task.status === 'done';
+      const showProgress = active || done;
+      const determinate = showProgress && !queued && !task.cancelling && !task.indeterminate;
+      const progress = Number.isFinite(task.progress) ? Math.max(0, Math.min(1, task.progress)) : 0;
+      const percent = Math.round(progress * 100);
+      const stage = installTaskStageLabel(task, t);
+      const detail = installTaskDetail(task, now, t);
+      const rawError = task.errorCode === 'no-manager'
+        ? t('installDialogNoManager')
+        : task.error || (unknown ? '' : t('installDialogFailed'));
+      const buttons = [];
+      if (queued) {
+        buttons.push(h('button', { key: 'cancel', type: 'button', className: 'dsh-store-taskAction', onClick: () => onCancel(task.id) }, t('installDialogCancel')));
+      } else if (running) {
+        buttons.push(h('button', {
+          key: 'cancel', type: 'button', className: 'dsh-store-taskAction', disabled: task.cancelling,
+          onClick: () => onCancel(task.id),
+        }, task.cancelling ? t('installDialogCancelling') : t('installDialogCancelRun')));
+      } else if (needsApproval) {
+        buttons.push(h('button', { key: 'dismiss', type: 'button', className: 'dsh-store-taskAction', onClick: () => onDismiss(task.id) }, t('installDismissAction')));
+        buttons.push(h('button', { key: 'approve', type: 'button', className: 'dsh-store-taskAction is-primary', onClick: () => onApprove(task.id) }, t('installDialogAllowScripts')));
+      } else if (failed || unknown) {
+        buttons.push(h('button', { key: 'dismiss', type: 'button', className: 'dsh-store-taskAction', onClick: () => onDismiss(task.id) }, t('installDismissAction')));
+        buttons.push(h('button', { key: 'retry', type: 'button', className: 'dsh-store-taskAction is-primary', onClick: () => onRetry(task.id) }, t('installDialogRetry')));
+      } else if (done) {
+        buttons.push(h('button', { key: 'dismiss', type: 'button', className: 'dsh-store-taskAction', onClick: () => onDismiss(task.id) }, t('installDismissAction')));
+      }
+      return h('div', { className: `dsh-store-taskRow is-${task.status}${failed || unknown ? ' is-bad' : ''}` },
+        h('div', { className: 'dsh-store-taskTop' },
+          h('span', { className: 'dsh-store-taskName' }, task.title || task.name),
+          h('span', { className: 'dsh-store-taskStage' }, stage),
+          determinate ? h('span', { className: 'dsh-store-taskPercent' }, `${percent}%`) : null),
+        showProgress
+          ? h('div', {
+              className: `dsh-store-taskProgress${queued ? ' is-queued' : determinate ? '' : ' is-indeterminate'}`,
+              role: 'progressbar',
+              'aria-label': t('installProgressLabel'),
+              'aria-valuemin': 0,
+              'aria-valuemax': 100,
+              ...(determinate ? { 'aria-valuenow': percent } : {}),
+            }, h('span', { className: 'dsh-store-taskProgressFill', style: { width: determinate ? `${percent}%` : undefined } }))
+          : null,
+        detail !== '' ? h('div', { className: 'dsh-store-taskMeta' }, detail) : null,
+        active && !queued && task.lastLog !== ''
+          ? h('div', { className: 'dsh-store-taskLog', title: task.lastLog }, task.lastLog)
+          : null,
+        needsApproval
+          ? h(Fragment, null,
+              h('p', { className: 'dsh-store-taskHint' }, t('installDialogScripts')),
+              h('div', { className: 'dsh-store-taskScripts' },
+                task.pendingBuilds.map(name => h('code', { key: name }, name))))
+          : null,
+        failed || unknown
+          ? h('div', { className: 'dsh-store-taskErrorBox' },
+              rawError !== '' ? h('p', { className: 'dsh-store-taskError' }, rawError) : null,
+              unknown ? h('p', { className: 'dsh-store-taskHint' }, t('installUnknownNote')) : null)
+          : null,
+        buttons.length > 0 ? h('div', { className: 'dsh-store-taskActions' }, buttons) : null);
+    }
+
+    function InstallTaskDock({ tasks, t, onCancel, onApprove, onRetry, onDismiss }) {
+      const [now, setNow] = useState(() => Date.now());
+      const live = tasks.some(task => INSTALL_ACTIVE_STATUSES.has(task.status));
+      useEffect(() => {
+        if (!live) return undefined;
+        setNow(Date.now());
+        const timer = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(timer);
+      }, [live]);
+      if (!Array.isArray(tasks) || tasks.length === 0) return null;
+      const running = tasks.filter(task => INSTALL_RUNNING_STATUSES.has(task.status)).length;
+      const waiting = tasks.filter(task => task.status === 'queued').length;
+      const summary = [];
+      if (running > 0) summary.push(t('installQueueActive', { count: running }));
+      if (waiting > 0) summary.push(t('installQueueWaiting', { count: waiting }));
+      return h('section', { className: 'dsh-store-taskDock', 'aria-label': t('installQueueAria') },
+        h('div', { className: 'dsh-store-taskDockHead' },
+          h('span', { className: 'dsh-store-taskDockTitle' },
+            h(DownloadIcon, { size: 15 }),
+            h('span', null, t('installQueueTitle'))),
+          summary.length > 0 ? h('span', { className: 'dsh-store-taskDockSummary' }, summary.join(' · ')) : null),
+        h('p', { className: 'dsh-store-taskDockNote' }, t('installQueueNote')),
+        h('div', { className: 'dsh-store-taskList' },
+          tasks.map(task => h(InstallTaskRow, {
+            key: task.id,
+            task,
+            t,
+            now,
+            onCancel,
+            onApprove,
+            onRetry,
+            onDismiss,
+          }))));
+    }
+
+    function InstallDialog({ request, t, onClose, onConfirm }) {
+      const dialogRef = useRef(null);
+      const cancelRef = useRef(null);
+      useEffect(() => {
         const dialog = dialogRef.current;
         if (dialog !== null && typeof dialog.showModal === 'function' && !dialog.open) {
           try { dialog.showModal(); } catch { /* The browser refused a modal; the content still renders. */ }
         }
+        const cancel = cancelRef.current;
+        if (cancel !== null && typeof cancel.focus === 'function') {
+          try { cancel.focus(); } catch { /* The browser keeps its own focus choice. */ }
+        }
         return () => {
-          mountedRef.current = false;
           if (dialog !== null && dialog.open) {
             try { dialog.close(); } catch { /* The dialog may already be gone. */ }
           }
         };
       }, []);
-
-      async function runInstall(approvedBuilds) {
-        const manager = ctx.remote?.pluginManager;
-        if (typeof manager?.installBundle !== 'function') {
-          setError(t('installDialogNoManager'));
-          setPhase('error');
-          return;
-        }
-        const requestId = typeof globalThis.crypto?.randomUUID === 'function'
-          ? globalThis.crypto.randomUUID()
-          : `dsh-store-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-        requestIdRef.current = requestId;
-        setError('');
-        setPendingBuilds([]);
-        setRestartRequired(false);
-        setPhase('installing');
-        try {
-          const answer = await manager.installBundle(request.spec, {
-            enabled: true,
-            requestId,
-            ...(typeof request.registry === 'string' && request.registry !== '' ? { registry: request.registry } : {}),
-            ...(Array.isArray(approvedBuilds) && approvedBuilds.length > 0 ? { approvedBuilds: [...approvedBuilds] } : {}),
-          });
-          if (!mountedRef.current) return;
-          let result;
-          if (answer !== null && typeof answer === 'object' && Object.prototype.hasOwnProperty.call(answer, 'ok')) {
-            if (answer.ok !== true) {
-              const pending = answer.error?.details !== null && typeof answer.error?.details === 'object'
-                && Array.isArray(answer.error.details.pendingBuilds)
-                ? answer.error.details.pendingBuilds
-                : [];
-              setError(answer.error?.message || answer.error?.code || t('installDialogFailed'));
-              setPendingBuilds(pending);
-              setPhase('error');
-              return;
-            }
-            result = answer.value;
-          } else {
-            // Older Hosts answered with the ChangeResult directly instead of the Remote wrapper.
-            result = answer;
-          }
-          if (result === null || result === undefined || typeof result !== 'object') {
-            setError(t('installDialogFailed'));
-            setPendingBuilds([]);
-            setPhase('error');
-            return;
-          }
-          if (result?.application === 'failed' || result?.application === 'cancelled') {
-            setError(result?.error?.diagnostic || result?.error?.message || result?.error?.code || t('installDialogFailed'));
-            setPendingBuilds(Array.isArray(result?.pendingBuilds) ? result.pendingBuilds : []);
-            setPhase('error');
-            return;
-          }
-          setRestartRequired(result?.application === 'restart-required');
-          setPhase('done');
-          if (typeof onInstalled === 'function') onInstalled(result);
-        } catch (caught) {
-          if (!mountedRef.current) return;
-          setError(messageOf(caught) || t('installDialogFailed'));
-          setPhase('error');
-        }
-      }
-
-      async function cancelRun() {
-        if (phase !== 'installing' || cancelling) return;
-        const manager = ctx.remote?.pluginManager;
-        if (typeof manager?.cancelInstall !== 'function') return;
-        setCancelling(true);
-        try { await manager.cancelInstall(requestIdRef.current); } catch { /* The run may already be settling. */ }
-        if (!mountedRef.current) return;
-        setCancelling(false);
-        onClose();
-      }
-
       const title = typeof request.title === 'string' && request.title !== '' ? request.title : request.name;
       const specText = typeof request.spec === 'string' ? request.spec : '';
-      let body;
-      if (phase === 'confirm') {
-        body = h(Fragment, null,
-          h('p', { className: 'dsh-store-dialogLead' }, title),
-          h('p', { className: 'dsh-store-dialogPackage' }, request.name),
-          request.version !== undefined
-            ? h('p', { className: 'dsh-store-dialogMeta' }, t('versionLabel', { version: request.version }))
-            : null,
-          h('p', { className: 'dsh-store-dialogNote' }, t('installDialogNote')),
-          specText !== ''
-            ? h('div', { className: 'dsh-store-dialogSource' },
-                h('span', { className: 'dsh-store-dialogSourceLabel' }, t('installDialogSource')),
-                h('code', { className: 'dsh-store-dialogSpec' }, specText))
-            : null,
-          h('div', { className: 'dsh-store-dialogActions' },
-            h('button', { type: 'button', className: 'dsh-store-action', autoFocus: true, onClick: onClose }, t('installDialogCancel')),
-            h('button', { type: 'button', className: 'dsh-store-action is-primary', onClick: () => void runInstall([]) }, t('installDialogAction'))));
-      } else if (phase === 'installing') {
-        body = h(Fragment, null,
-          h('div', { className: 'dsh-store-dialogBusy', role: 'status' },
-            h(Spinner),
-            h('span', null, t('installDialogInstalling'))),
-          h('p', { className: 'dsh-store-dialogNote' }, t('installDialogBusy')),
-          specText !== ''
-            ? h('div', { className: 'dsh-store-dialogSource' },
-                h('span', { className: 'dsh-store-dialogSourceLabel' }, t('installDialogSource')),
-                h('code', { className: 'dsh-store-dialogSpec' }, specText))
-            : null,
-          h('div', { className: 'dsh-store-dialogActions' },
-            h('button', { type: 'button', className: 'dsh-store-action', disabled: cancelling, onClick: () => void cancelRun() },
-              cancelling ? t('installDialogCancelling') : t('installDialogCancelRun'))));
-      } else if (phase === 'done') {
-        body = h(Fragment, null,
-          h('div', { className: 'dsh-store-dialogDone', role: 'status' },
-            h('span', { className: 'dsh-store-dialogCheck', 'aria-hidden': true }, '✓'),
-            h('span', null, restartRequired ? t('installDialogDoneRestart') : t('installDialogDone'))),
-          h('p', { className: 'dsh-store-dialogNote' }, t('installDialogDoneNote')),
-          h('div', { className: 'dsh-store-dialogActions' },
-            h('button', { type: 'button', className: 'dsh-store-action is-primary', autoFocus: true, onClick: onClose }, t('installDialogClose'))));
-      } else {
-        body = h(Fragment, null,
-          h('p', { className: 'dsh-store-error' }, error || t('installDialogFailed')),
-          pendingBuilds.length > 0
-            ? h(Fragment, null,
-                h('p', { className: 'dsh-store-dialogNote' }, t('installDialogScripts')),
-                h('ul', { className: 'dsh-store-dialogScripts' },
-                  pendingBuilds.map(name => h('li', { key: name }, h('code', null, name)))),
-                h('div', { className: 'dsh-store-dialogActions' },
-                  h('button', { type: 'button', className: 'dsh-store-action', onClick: onClose }, t('installDialogClose')),
-                  h('button', { type: 'button', className: 'dsh-store-action is-primary', onClick: () => void runInstall(pendingBuilds) }, t('installDialogAllowScripts'))))
-            : h('div', { className: 'dsh-store-dialogActions' },
-                h('button', { type: 'button', className: 'dsh-store-action', onClick: onClose }, t('installDialogClose')),
-                h('button', { type: 'button', className: 'dsh-store-action is-primary', onClick: () => void runInstall([]) }, t('installDialogRetry'))));
-      }
       return h('dialog', {
         ref: dialogRef,
         className: 'dsh-store-dialog',
         onCancel: event => {
           event.preventDefault();
-          if (phase !== 'installing') onClose();
+          onClose();
         },
         onClick: event => {
-          if (event.target === dialogRef.current && phase !== 'installing') onClose();
+          if (event.target === dialogRef.current) onClose();
         },
       }, h('div', { className: 'dsh-store-dialogCard' },
         h('div', { className: 'dsh-store-dialogHead' },
           h('h2', { className: 'dsh-store-dialogTitle' }, t('installDialogTitle')),
-          phase !== 'installing'
-            ? h('button', { type: 'button', className: 'dsh-store-dialogClose', 'aria-label': t('installDialogClose'), onClick: onClose }, '×')
-            : null),
-        body));
+          h('button', { type: 'button', className: 'dsh-store-dialogClose', 'aria-label': t('installDialogClose'), onClick: onClose }, '×')),
+        h('p', { className: 'dsh-store-dialogLead' }, title),
+        h('p', { className: 'dsh-store-dialogPackage' }, request.name),
+        request.version !== undefined
+          ? h('p', { className: 'dsh-store-dialogMeta' }, t('versionLabel', { version: request.version }))
+          : null,
+        h('p', { className: 'dsh-store-dialogNote' }, t('installDialogNote')),
+        h('p', { className: 'dsh-store-dialogNote dsh-store-dialogBackgroundNote' }, t('installDialogBackgroundNote')),
+        specText !== ''
+          ? h('div', { className: 'dsh-store-dialogSource' },
+              h('span', { className: 'dsh-store-dialogSourceLabel' }, t('installDialogSource')),
+              h('code', { className: 'dsh-store-dialogSpec' }, specText))
+          : null,
+        h('div', { className: 'dsh-store-dialogActions' },
+          h('button', { ref: cancelRef, type: 'button', className: 'dsh-store-action', autoFocus: true, onClick: onClose }, t('installDialogCancel')),
+          h('button', { type: 'button', className: 'dsh-store-action is-primary', onClick: () => onConfirm(request) }, t('installDialogAction')))));
     }
 
     const TODAY_FIRST_BATCH = 5;
@@ -2291,6 +3058,7 @@ window.__ModuleLoader__.load({
       const { t, install, openPackage, ctx } = props;
       const host = props.host === 'panel' || props.host === 'page' ? props.host : 'tab';
       const language = languageOf(ctx);
+      const installTasks = useInstallTasks();
 
       const [mode, setMode] = useState(() => readStored(STORAGE.consent, false) === true ? 'today' : 'library');
       const [selected, setSelected] = useState(null);
@@ -2322,7 +3090,11 @@ window.__ModuleLoader__.load({
       const indexSeq = useRef(0);
       const feedBusy = useRef(false);
       const searchInputRef = useRef(null);
+      const handledInstallTasks = useRef(new Set());
       const nativeInstall = typeof install === 'function' ? install : null;
+      const busyInstallNames = useMemo(
+        () => new Set(installTasks.filter(task => INSTALL_UNSETTLED_STATUSES.has(task.status)).map(task => task.name)),
+        [installTasks]);
 
       function updateFeedback(updater) {
         setFeedback(previous => {
@@ -2339,7 +3111,11 @@ window.__ModuleLoader__.load({
       }
 
       function triggerInstall(request) {
-        if (nativeInstall !== null) {
+        if (request === null || typeof request !== 'object') return;
+        const name = typeof request.name === 'string' ? request.name : '';
+        if (name !== '' && openInstallTaskFor(name) !== undefined) return;
+        const manager = ctx.remote?.pluginManager;
+        if ((manager === undefined || manager === null || typeof manager.installBundle !== 'function') && nativeInstall !== null) {
           nativeInstall(request);
           return;
         }
@@ -2368,17 +3144,23 @@ window.__ModuleLoader__.load({
         }
       }
 
-      function handleInstalled() {
-        const name = installDialog?.name;
-        if (typeof name !== 'string' || name === '') return;
-        setQueue(previous => previous.map(pick => pick?.name === name
-          ? { ...pick, installation: { ...(pick.installation ?? {}), status: 'installed' } }
-          : pick));
-        setSelected(previous => previous !== null && previous.name === name
-          ? { ...previous, installation: { ...(previous.installation ?? {}), status: 'installed' } }
-          : previous);
-        setBrowseReload(value => value + 1);
-      }
+      useEffect(() => {
+        let installedAny = false;
+        for (const task of installTasks) {
+          if (task.status !== 'done' || handledInstallTasks.current.has(task.id)) continue;
+          handledInstallTasks.current.add(task.id);
+          const name = task.name;
+          if (typeof name !== 'string' || name === '') continue;
+          setQueue(previous => previous.map(pick => pick?.name === name
+            ? { ...pick, installation: { ...(pick.installation ?? {}), status: 'installed' } }
+            : pick));
+          setSelected(previous => previous !== null && previous.name === name
+            ? { ...previous, installation: { ...(previous.installation ?? {}), status: 'installed' } }
+            : previous);
+          installedAny = true;
+        }
+        if (installedAny) setBrowseReload(value => value + 1);
+      }, [installTasks]);
 
       useEffect(() => {
         let cancelled = false;
@@ -2715,14 +3497,26 @@ window.__ModuleLoader__.load({
           host === 'page' || host === 'panel' ? pageHeader() : null,
           h('div', { className: 'dsh-store-root' },
             withTabs ? topSwitcher : null,
+            installTasks.length > 0
+              ? h(InstallTaskDock, {
+                  tasks: installTasks,
+                  t,
+                  onCancel: cancelInstallTask,
+                  onApprove: approveInstallTask,
+                  onRetry: retryInstallTask,
+                  onDismiss: dismissInstallTask,
+                })
+              : null,
             content,
-            installDialog !== null && nativeInstall === null
+            installDialog !== null
               ? h(InstallDialog, {
                   request: installDialog,
                   t,
-                  ctx,
                   onClose: () => setInstallDialog(null),
-                  onInstalled: handleInstalled,
+                  onConfirm: request => {
+                    setInstallDialog(null);
+                    enqueueInstallTask(request, ctx);
+                  },
                 })
               : null));
       }
@@ -2736,6 +3530,7 @@ window.__ModuleLoader__.load({
           openPackage: openPackageHandler,
           onBack: () => setSelected(null),
           onAction: () => recordClick(selected),
+          installingNames: busyInstallNames,
         }), false);
       }
 
@@ -2832,6 +3627,7 @@ window.__ModuleLoader__.load({
                   rank: isTop ? index + 1 : undefined,
                   onOpen: item => openEntry(item, selectedIndex),
                   onAction: () => recordClick(entry),
+                  installingNames: busyInstallNames,
                 })))
             : null;
           return h(Fragment, null,
@@ -2940,6 +3736,7 @@ window.__ModuleLoader__.load({
                 sourceUrl: feedIndexUrl,
                 onOpen: openToday,
                 onAction: () => recordClick(hero),
+                installingNames: busyInstallNames,
               }),
               sidePicks.length > 0
                 ? h('div', { className: 'dsh-store-todaySide' },
@@ -2954,6 +3751,7 @@ window.__ModuleLoader__.load({
                       eager: true,
                       onOpen: openToday,
                       onAction: () => recordClick(item),
+                      installingNames: busyInstallNames,
                     })))
                 : null,
               morePicks.length > 0
@@ -2968,6 +3766,7 @@ window.__ModuleLoader__.load({
                       sourceUrl: feedIndexUrl,
                       onOpen: openToday,
                       onAction: () => recordClick(item),
+                      installingNames: busyInstallNames,
                     })))
                 : null);
         return h(Fragment, null,
@@ -3100,7 +3899,7 @@ window.__ModuleLoader__.load({
 .dsh-store-action.is-primary{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-1);background:linear-gradient(180deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 22%,var(--dsw-alias-bg-layer-1)),color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,var(--dsw-alias-bg-layer-1)));color:var(--dsw-alias-brand-primary);font-weight:600;box-shadow:0 4px 14px color-mix(in srgb,var(--dsw-alias-brand-primary) 18%,transparent);}
 .dsh-store-action.is-primary:hover:not(:disabled){background:var(--dsw-alias-bg-layer-1);background:linear-gradient(180deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 28%,var(--dsw-alias-bg-layer-1)),color-mix(in srgb,var(--dsw-alias-brand-primary) 16%,var(--dsw-alias-bg-layer-1)));}
 .dsh-store-action.is-installed{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary,#2f9e5b) 42%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-success-primary,#2f9e5b) 10%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);}
-.dsh-store-action.is-installed::before,.dsh-store-action.is-update::before,.dsh-store-action.is-incompatible::before,.dsh-store-action.is-provided::before{content:'';flex:none;width:6px;height:6px;border-radius:50%;margin-right:6px;}
+.dsh-store-action.is-installed::before,.dsh-store-action.is-update::before,.dsh-store-action.is-incompatible::before,.dsh-store-action.is-provided::before,.dsh-store-action.is-busy::before{content:'';flex:none;width:6px;height:6px;border-radius:50%;margin-right:6px;}
 .dsh-store-action.is-installed::before{background:var(--dsw-alias-state-success-primary,#2f9e5b);}
 .dsh-store-action.is-update{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#d97706) 45%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#d97706) 11%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);}
 .dsh-store-action.is-update::before{background:var(--dsw-alias-state-warn-primary,#d97706);}
@@ -3108,6 +3907,10 @@ window.__ModuleLoader__.load({
 .dsh-store-action.is-provided::before{background:var(--dsw-alias-label-tertiary);}
 .dsh-store-action.is-incompatible{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary);}
 .dsh-store-action.is-incompatible::before{background:var(--dsw-alias-state-error-primary);}
+.dsh-store-action.is-busy{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 42%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 9%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);}
+.dsh-store-action.is-busy::before{background:var(--dsw-alias-brand-primary);animation:dsh-store-pulse 1.1s ease-in-out infinite;}
+.dsh-store-action.is-busy:disabled{opacity:1;cursor:progress;}
+@keyframes dsh-store-pulse{0%,100%{opacity:.35;transform:scale(.82);}50%{opacity:1;transform:scale(1);}}
 .dsh-store-action:disabled{opacity:.55;cursor:not-allowed;}
 .dsh-store-linkButton{padding:4px 2px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;}
 .dsh-store-linkButton:hover{color:var(--dsw-alias-label-primary);text-decoration:underline;}
@@ -3212,10 +4015,6 @@ window.__ModuleLoader__.load({
 .dsh-store-dialogSourceLabel{font-size:11px;font-weight:600;line-height:16px;letter-spacing:.05em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary);}
 .dsh-store-dialogSpec{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
 .dsh-store-dialogActions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:4px;}
-.dsh-store-dialogBusy{display:flex;align-items:center;gap:8px;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);}
-.dsh-store-dialogDone{display:flex;align-items:center;gap:8px;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);}
-.dsh-store-dialogCheck{display:inline-flex;flex:none;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:color-mix(in srgb,var(--dsw-alias-state-success-primary,#2f9e5b) 18%,transparent);color:var(--dsw-alias-state-success-primary,#2f9e5b);font-size:14px;font-weight:700;line-height:1;}
-.dsh-store-dialogScripts{margin:0;padding:8px 12px 8px 26px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);font-size:12px;line-height:19px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
 @media (prefers-reduced-motion:reduce){.dsh-store-spinner,.dsh-store-mediaSkeleton,.dsh-store-mdSkeleton span{animation:none;}.dsh-store-switchBtn,.dsh-store-card,.dsh-store-categoryChip,.dsh-store-action{transition:none;}}
 @media (max-width:900px){
   .dsh-store-todayBoard.hasSide{grid-template-columns:minmax(0,1fr);}
@@ -3323,6 +4122,45 @@ window.__ModuleLoader__.load({
 .dsh-store-sidebarAction{flex:none;}
 .dsh-store-featureImage{max-width:100%;height:auto;}
 .dsh-store-md p,.dsh-store-md li{overflow-wrap:anywhere;}
+/* Background install tasks. */
+.dsh-store-taskDock{position:sticky;top:8px;z-index:8;display:flex;flex-direction:column;gap:8px;margin:2px 0 4px;padding:10px 12px 12px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 22%,var(--dsw-alias-border-l2));border-radius:var(--dsw-radius-xl);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 94%,transparent);background-image:linear-gradient(180deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 6%,var(--dsw-alias-bg-layer-1)),var(--dsw-alias-bg-layer-1) 70%);box-shadow:0 12px 32px rgba(15,23,42,.12);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);}
+.dsh-store-taskDockHead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;min-width:0;}
+.dsh-store-taskDockTitle{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:700;line-height:18px;color:var(--dsw-alias-label-primary);}
+.dsh-store-taskDockTitle svg{flex:none;color:var(--dsw-alias-brand-primary);}
+.dsh-store-taskDockSummary{font-size:11px;font-weight:500;line-height:16px;color:var(--dsw-alias-label-secondary);}
+.dsh-store-taskDockNote{margin:0;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);}
+.dsh-store-taskList{display:flex;flex-direction:column;gap:7px;max-height:min(48vh,340px);overflow-y:auto;overscroll-behavior:contain;}
+.dsh-store-taskRow{display:flex;flex-direction:column;gap:6px;padding:9px 10px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 86%,var(--dsw-alias-bg-layer-2));min-width:0;}
+.dsh-store-taskRow.is-needs-approval{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#d97706) 45%,var(--dsw-alias-border-l2));}
+.dsh-store-taskRow.is-error,.dsh-store-taskRow.is-unknown{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 42%,var(--dsw-alias-border-l2));}
+.dsh-store-taskRow.is-done{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary,#16a34a) 36%,var(--dsw-alias-border-l2));}
+.dsh-store-taskTop{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-width:0;}
+.dsh-store-taskName{min-width:0;font-size:13px;font-weight:600;line-height:18px;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;}
+.dsh-store-taskStage{min-width:0;font-size:11px;font-weight:500;line-height:16px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
+.dsh-store-taskRow.is-error .dsh-store-taskStage,.dsh-store-taskRow.is-unknown .dsh-store-taskStage{color:var(--dsw-alias-state-error-primary,#dc2626);}
+.dsh-store-taskRow.is-done .dsh-store-taskStage{color:var(--dsw-alias-state-success-primary,#16a34a);}
+.dsh-store-taskRow.is-needs-approval .dsh-store-taskStage{color:var(--dsw-alias-state-warn-primary,#d97706);}
+.dsh-store-taskPercent{margin-left:auto;flex:none;font-size:11px;font-weight:700;line-height:16px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary);}
+.dsh-store-taskProgress{position:relative;display:block;width:100%;height:6px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-label-tertiary) 18%,var(--dsw-alias-bg-layer-2));overflow:hidden;}
+.dsh-store-taskProgressFill{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--dsw-alias-brand-primary),color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,#22d3ee));transition:width .35s ease;}
+.dsh-store-taskProgress.is-indeterminate .dsh-store-taskProgressFill{width:38% !important;animation:dsh-store-indeterminate 1.35s ease-in-out infinite;}
+.dsh-store-taskProgress.is-queued .dsh-store-taskProgressFill{width:0 !important;animation:none;}
+.dsh-store-taskRow.is-done .dsh-store-taskProgressFill{background:var(--dsw-alias-state-success-primary,#16a34a);}
+@keyframes dsh-store-indeterminate{0%{transform:translateX(-120%);}100%{transform:translateX(310%);}}
+.dsh-store-taskMeta{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;}
+.dsh-store-taskLog{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10px;line-height:15px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.dsh-store-taskHint{margin:0;font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
+.dsh-store-taskScripts{display:flex;flex-wrap:wrap;gap:4px;min-width:0;}
+.dsh-store-taskScripts code{padding:2px 6px;border-radius:6px;background:var(--dsw-alias-bg-layer-2);font-size:10px;line-height:15px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
+.dsh-store-taskErrorBox{display:flex;flex-direction:column;gap:4px;min-width:0;}
+.dsh-store-taskError{margin:0;max-height:84px;overflow-y:auto;padding:6px 8px;border-radius:var(--dsw-radius-md);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 8%,var(--dsw-alias-bg-layer-2));font-size:11px;line-height:16px;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;white-space:pre-wrap;}
+.dsh-store-taskActions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:1px;}
+.dsh-store-taskAction{display:inline-flex;flex:none;align-items:center;justify-content:center;min-height:28px;padding:0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;font-weight:500;line-height:18px;white-space:nowrap;cursor:pointer;transition:background .16s ease,border-color .16s ease,color .16s ease;}
+.dsh-store-taskAction:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}
+.dsh-store-taskAction.is-primary{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);font-weight:600;}
+.dsh-store-taskAction:disabled{opacity:.55;cursor:not-allowed;}
+.dsh-store-dialogBackgroundNote{color:var(--dsw-alias-label-tertiary);}
+@media (prefers-reduced-motion:reduce){.dsh-store-taskProgress.is-indeterminate .dsh-store-taskProgressFill{animation:none;width:100% !important;}}
 @container dsh-store (max-width:900px){
   .dsh-store-todayBoard.hasSide{grid-template-columns:minmax(0,1fr);}
   .dsh-store-todaySide{display:block;}
@@ -3359,6 +4197,9 @@ window.__ModuleLoader__.load({
   .dsh-store-dialogCard{padding:18px;}
   .dsh-store-detailDescription{font-size:13px;line-height:20px;}
   .dsh-store-sourceLink{height:30px;}
+  .dsh-store-taskDock{top:6px;padding:9px 10px 10px;}
+  .dsh-store-taskDockNote{display:none;}
+  .dsh-store-taskList{max-height:42vh;}
 }
 `;
 
@@ -3423,6 +4264,8 @@ window.__ModuleLoader__.load({
         key: STORE_PANEL_ID,
         locale: NS,
       }, StoreMain));
+
+      ctx.effect(() => attachInstallTasks(ctx), 'dsh-store: background installs');
 
       // The sidebar row is the obvious entry. On Hosts that have the right sidebar, selecting it
       // opens the Store beside the conversation instead of replacing the whole window. Older
@@ -3588,9 +4431,28 @@ window.__ModuleLoader__.load({
       }, 'dsh-store: right sidebar tab');
     }
 
-    return {
+    const plugin = {
       inject: ['slots', 'locale', 'remote', 'remote.pluginMarket', 'remote.pluginManager'],
       apply,
     };
+    if (globalThis.__DSH_STORE_TEST__ === true) {
+      plugin.__test = {
+        installTaskState,
+        snapshot: installTaskSnapshot,
+        enqueue: enqueueInstallTask,
+        cancel: cancelInstallTask,
+        approve: approveInstallTask,
+        retry: retryInstallTask,
+        dismiss: dismissInstallTask,
+        attach: attachInstallTasks,
+        restore: restoreInstallTasks,
+        emitState: installTaskStateEvent,
+        emitLog: installTaskLogEvent,
+        installTaskById,
+        persist: persistInstallTasks,
+        StoreView,
+      };
+    }
+    return plugin;
   },
 });

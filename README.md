@@ -1,6 +1,6 @@
 # DSH Store
 
-An App Store-inspired storefront for DSH plugins: **Today**, **Top**, **Library**, and **Search**.
+An App Store-inspired storefront for DSH plugins: **Today**, **Top**, **Library**, **Search**, and background installs with a live progress dock.
 
 ## Open the Store
 
@@ -13,13 +13,13 @@ An App Store-inspired storefront for DSH plugins: **Today**, **Top**, **Library*
 In DSH, open **Plugins → Add plugin** and use the spec:
 
 ```text
-github:Arthur0724/dsh-store#v0.3.1
+github:Arthur0724/dsh-store#v0.4.0
 ```
 
 Or from the CLI:
 
 ```text
-dsh plugin --profile desktop add "github:Arthur0724/dsh-store#v0.3.1"
+dsh plugin --profile desktop add "github:Arthur0724/dsh-store#v0.4.0"
 ```
 
 Pin a tag or commit; the release tags are the stable coordinates. Following `main` is possible with `github:Arthur0724/dsh-store`, but unreleased pushes can change the code.
@@ -65,19 +65,30 @@ Clicking any card opens the full detail view inside the Store, in the same panel
 - The README is rendered with images, tables, lists, blockquotes, code blocks, and links. Raw HTML images are preserved by the bundled renderer; pure Markdown uses the built-in DSH renderer when available. The bundled renderer never injects raw HTML.
 - Relative README images resolve against the source repository or its jsDelivr mirror, and images hosted in the README load directly in the browser. Absolute links open normally; the Host README fallback also rewrites relative links to source pages.
 - Source code and homepage links are available at the top of the detail, so you can always go deeper into the repository yourself.
-- Installing from the sidebar panel or the full detail opens a Store install dialog: confirm, watch pnpm run, cancel an install, approve pending build scripts and retry, and see whether a restart is required. The Plugins tab keeps using DSH's native install flow.
+- Installing from any Store surface opens a short confirmation and then runs in the background; the sticky **Downloads** dock shows stages, package counts, elapsed time, and the latest log line. See **Background installs and progress** below.
+
+### Background installs and progress
+
+- Confirming an install closes the Store dialog and starts the install as a background task. The **Downloads** dock stays at the top of the Store while you keep browsing cards, open a full detail view, switch tabs, or scroll. The install continues if you close and reopen the Store panel.
+- Tasks run one at a time. Starting another install while one is running adds it to the queue; queued tasks start automatically when the current one finishes. Cards and detail actions for busy plugins show **Installing…** and are disabled.
+- Each task row shows the plugin, its current stage (**Connecting**, **Downloading packages**, **Preparing package**, **Installing**, **Applying changes**, **Cancelling**), a progress bar, package counts when pnpm reports them, elapsed time, and the latest log line. When pnpm reports a total and an added count, the bar and percentage are determinate. During connecting, Git preparation/build steps, and retries, the bar is an animated indeterminate bar with a stage label instead of a made-up percentage.
+- pnpm does not expose byte-level download totals, so this is a package- and phase-based progress indicator, not a byte meter. Git-hosted plugins with install/prepare scripts can spend most of their install time in **Preparing package…**; the elapsed timer and streamed log line show that work is still happening.
+- Build-script approval stays in the task row: blocked scripts are listed, and **Allow scripts and retry** re-runs the install with those scripts allowed. Failures show the Host's diagnostic plus **Try again** and **Dismiss**; **Cancel install** asks the Host to stop a running task, while queued tasks are removed immediately. Successful tasks show **Installed** or a restart hint.
+- Unfinished tasks are saved in local storage (`dsh-store:v1:install-tasks`). Reopening the Store reattaches them; after a browser reload the Store rejoins an in-flight Host request with `waitForInstall`. Only unfinished tasks are persisted. If the Host no longer knows the request (for example, DSH restarted), the row reports **Install status unknown** rather than pretending it failed or succeeded.
+- The Store uses this background installer on all of its own surfaces — the sidebar panel, the full Store page, and **Plugins → Store** — whenever the Host exposes the plugin-manager remote. The Plugins page's own plugin manager dialogs (outside this Store tab) keep DSH's native install flow. Older Hosts without the remote fall back to the native install callback where available; without streamed Host events, the task still settles through the Remote reply but shows only its final state.
 
 ## Backward compatibility
 
 The new sidebar and detail features are layered over the existing Store instead of replacing it:
 
-- **Plugins → Store** is still registered and still uses the Plugins page's native install and open callbacks.
+- **Plugins → Store** is still registered. On Hosts with the plugin-manager remote it uses the Store's background installer too; older Hosts fall back to the Plugins page's native install callback.
 - The sidebar row opens the right-sidebar panel when the Host provides `sidebarRightTabs`. If that service is missing, or no conversation can host the panel, the row falls back to the full Store page. This keeps older Hosts working.
 - The right-sidebar tab is optional: if its service is unavailable it is simply not registered; the rest of the Store still works.
 - The detail page uses the built-in Markdown document component for pure Markdown READMEs and falls back to the bundled renderer for raw HTML images or when the built-in component is unavailable.
-- README source reading is layered: the browser's jsDelivr/GitHub read is additive; the Host route (`POST /api/dsh-store/readme`) and the Host's detail document remain as fallbacks when a browser read fails or the README is not at the repository root. No Store entry point or the native Plugins-tab install flow depends on the new source reads.
-- Existing local storage keys for clicks, consent, and the feed cache are unchanged. The new **Hide unavailable** preference uses its own key and defaults to on.
+- README source reading is layered: the browser's jsDelivr/GitHub read is additive; the Host route (`POST /api/dsh-store/readme`) and the Host's detail document remain as fallbacks when a browser read fails or the README is not at the repository root. No Store entry point or the native plugin-manager installer (outside the Store) depends on the new source reads.
+- Existing local storage keys for clicks, consent, feed cache, and **Hide unavailable** are unchanged. Unfinished background tasks use their own key (`dsh-store:v1:install-tasks`).
 - The existing For you Host endpoint and request/response fields are unchanged. The custom install dialog accepts both the current Remote-wrapped `ChangeResult` and the older direct `ChangeResult` shape.
+- The background installer accepts both Remote-wrapped and legacy direct `ChangeResult` replies and reads `pendingBuilds` from both a failed result and a Remote error. Older Hosts without a remote install manager keep the native install fallback.
 - The Store still requires DSH 0.3.0-rc.x. It degrades where optional services are absent rather than failing to load.
 
 ## Limits
@@ -88,9 +99,12 @@ The new sidebar and detail features are layered over the existing Store instead 
 - Source README reading currently supports GitHub repository/homepage links. Direct browser reads try `README.md` / `readme.md` at the repository root on the `main` or `master` branch (then the pinned commit); READMEs elsewhere use the Host route's GitHub API read, and non-GitHub hosts fall back to the Host's detail document. The Host route caches successful reads for 30 minutes (up to 120 READMEs); the browser caches them for the session. Browser jsDelivr reads avoid GitHub API quota; the GitHub API fallbacks are rate-limited.
 - Preview images load from the source repository or its jsDelivr mirror in the browser. If the source/CDN is unreachable, the card falls back to any Host detail images or shows no preview.
 - **Hide unavailable** reflects the Store's install rules. An entry whose index metadata declares no compatible version is treated as unavailable; already-installed and built-in entries remain visible.
+- Install progress is stage- and package-based, not byte-based. Git preparation/builds and other long silent steps show an indeterminate bar, elapsed time, and the latest log line; remaining-time estimates are not shown.
+- Background installs run in the DSH Host while the DSH app is open. Closing DSH stops them. Unfinished tasks survive a browser reload only when the Host still remembers the request; after a Host restart the task reports an unknown status.
+- Live stage/log streaming relies on the Host's `plugin-manager` events. Older Hosts without that event stream still complete installs through the Remote reply, but without live progress detail.
 - The shader backdrop respects `prefers-reduced-motion`; without WebGL the glass panels and gradient fallbacks remain.
 - The feed is local to this profile and browser; it does not share data with other users.
 
 ## Releasing
 
-Update `version` and `CHANGELOG.md`, commit, then create and push a tag such as `v0.3.1`. The `Release` workflow runs the checks, creates the package tarball, and opens a GitHub Release for that tag. The `Check` workflow runs syntax and packaging checks on pushes and pull requests.
+Update `version` and `CHANGELOG.md`, commit, then create and push a tag such as `v0.4.0`. The `Release` workflow runs the checks, creates the package tarball, and opens a GitHub Release for that tag. The `Check` workflow runs syntax and packaging checks on pushes and pull requests.
