@@ -10,19 +10,29 @@ An App Store-inspired storefront for DSH plugins: **Today**, **Top**, **Library*
 
 ## Install
 
-In DSH, open **Plugins → Add plugin** and use the spec:
+The package and plugin name is **`dsh-store-arthur0724`**. DSH accepts only lowercase, URL-safe registry names, so earlier releases that used `@Arthur0724/dsh-store` could not be installed by name; the uppercase name is retired.
+
+In DSH, open **Plugins → Add plugin** and use the GitHub spec:
 
 ```text
-github:Arthur0724/dsh-store#v0.4.1
+github:Arthur0724/dsh-store#v0.5.0
 ```
 
 Or from the CLI:
 
 ```text
-dsh plugin --profile desktop add "github:Arthur0724/dsh-store#v0.4.1"
+dsh plugin --profile desktop add "github:Arthur0724/dsh-store#v0.5.0"
 ```
 
-Pin a tag or commit; the release tags are the stable coordinates. Following `main` is possible with `github:Arthur0724/dsh-store`, but unreleased pushes can change the code.
+Or install the release tarball directly when Git access is inconvenient:
+
+```text
+https://github.com/Arthur0724/dsh-store/releases/download/v0.5.0/dsh-store-arthur0724-0.5.0.tgz
+```
+
+Pin a tag or commit; the release tags are the stable coordinates. Following `main` is possible with `github:Arthur0724/dsh-store`, but unreleased pushes can change the code. Once the package is published to npm or the dsh.so listing is approved, the bare name `dsh-store-arthur0724` can be used in **Plugins → Add plugin** as well; until then use the GitHub spec or the release tarball.
+
+If a GitHub install fails with `ERR_PNPM_GIT_RESOLVE_FAILED` or `cannot find`, first check `git ls-remote https://github.com/Arthur0724/dsh-store.git` from the machine running DSH. A dead global `url.*.insteadOf` GitHub mirror rewrite or a proxy that cannot reach GitHub will block pnpm's Git resolution even though the repository exists; remove the broken rewrite (or use a working proxy) and retry. The release tarball above bypasses Git entirely.
 
 ### Install locations and drives
 
@@ -114,4 +124,4 @@ The new sidebar and detail features are layered over the existing Store instead 
 
 ## Releasing
 
-Update `version` and `CHANGELOG.md`, commit, then create and push a tag such as `v0.4.1`. The `Release` workflow runs the checks, creates the package tarball, and opens a GitHub Release for that tag. The `Check` workflow runs syntax and packaging checks on pushes and pull requests.
+Update `version` and `CHANGELOG.md`, commit, then create and push a tag such as `v0.5.0`. The `Release` workflow runs the checks, creates the package tarball, and opens a GitHub Release for that tag. The `Check` workflow runs syntax and packaging checks on pushes and pull requests.

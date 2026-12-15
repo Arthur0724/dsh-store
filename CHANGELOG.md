@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 — 2026-12-15
+
+- **Renamed the package and plugin to `dsh-store-arthur0724`.** DSH's install parser requires lowercase, URL-safe registry names; the previous `@Arthur0724/dsh-store` name was rejected as “not a package name the registry accepts”. `package.json`, the Cordis row name, and the Web client module id now use the valid unscoped name. The GitHub repository and install tags are unchanged.
+- **Install documentation now matches the supported routes.** README lists the GitHub spec (`github:Arthur0724/dsh-store#v0.5.0`), the release tarball URL, and the bare plugin name once npm publication or a dsh.so listing is available. It also documents that the old uppercase name is retired and must not be entered in **Plugins → Add plugin**.
+- Added Git-install troubleshooting for `ERR_PNPM_GIT_RESOLVE_FAILED`: a broken global `url.*.insteadOf` GitHub mirror rewrite can make pnpm unable to resolve an otherwise valid repository; direct GitHub access through the configured proxy or the release tarball avoids it.
+- Reinstalling under the new name is required; the old profile dependency `@Arthur0724/dsh-store` should be removed. No runtime feature behaviour changed from 0.4.1.
+
 ## 0.4.1 — 2026-12-15
 
 - **Automatic npm fallback for Git sources that cannot be prepared.** When a Git-sourced plugin's prepare step refuses a source install — for example, `billion-context`'s `dist-ready` check because the repository has no built `dist/` — the Store retries once with the published npm package at the same version (`name@version`). The Downloads row explains the switch, done/failed states distinguish the fallback result, and a failed fallback does not loop. Pending build-script approval is still offered first for Git sources.
