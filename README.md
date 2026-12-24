@@ -1,6 +1,6 @@
-# DSH Store
+# Plugin Store
 
-An App Store-inspired storefront for DSH plugins: **Today**, **Top**, **Library**, **Search**, background installs with a live progress dock, and automatic npm fallback when a Git source cannot be prepared.
+An App Store-inspired storefront for DSH plugins: **Today**, **Top**, **Library**, **Search**, background installs with a live progress dock, automatic registry fallback when a mirror is unreachable, and automatic npm fallback when a Git source cannot be prepared.
 
 ## Open the Store
 
@@ -10,29 +10,29 @@ An App Store-inspired storefront for DSH plugins: **Today**, **Top**, **Library*
 
 ## Install
 
-The package and plugin name is **`dsh-store-arthur0724`**. DSH accepts only lowercase, URL-safe registry names, so earlier releases that used `@Arthur0724/dsh-store` could not be installed by name; the uppercase name is retired.
+The package and plugin name is **`plugin-store`**. The GitHub repository is still [`Arthur0724/dsh-store`](https://github.com/Arthur0724/dsh-store). Earlier releases used `@Arthur0724/dsh-store` (rejected by DSH's registry-name parser because of the uppercase scope) and then `dsh-store-arthur0724`; both are retired. To upgrade, remove the old dependency or Cordis row and install `plugin-store` from the spec below. Store settings, feedback, cached feed data, and unfinished install tasks keep their existing local-storage keys, so they carry over.
 
 In DSH, open **Plugins → Add plugin** and use the GitHub spec:
 
 ```text
-github:Arthur0724/dsh-store#v0.5.1
+github:Arthur0724/dsh-store#v0.6.0
 ```
 
 Or from the CLI:
 
 ```text
-dsh plugin --profile desktop add "github:Arthur0724/dsh-store#v0.5.1"
+dsh plugin --profile desktop add "github:Arthur0724/dsh-store#v0.6.0"
 ```
 
 Or install the release tarball directly when Git access is inconvenient:
 
 ```text
-https://github.com/Arthur0724/dsh-store/releases/download/v0.5.1/dsh-store-arthur0724-0.5.1.tgz
+https://github.com/Arthur0724/dsh-store/releases/download/v0.6.0/plugin-store-0.6.0.tgz
 ```
 
-Pin a tag or commit; the release tags are the stable coordinates. Following `main` is possible with `github:Arthur0724/dsh-store`, but unreleased pushes can change the code. Once the package is published to npm or the dsh.so listing is approved, the bare name `dsh-store-arthur0724` can be used in **Plugins → Add plugin** as well; until then use the GitHub spec or the release tarball.
+Pin a tag or commit; the release tags are the stable coordinates. Following `main` is possible with `github:Arthur0724/dsh-store`, but unreleased pushes can change the code. Once the package is published to npm or the dsh.so listing is approved, the bare name `plugin-store` can be used in **Plugins → Add plugin** as well; until then use the GitHub spec or the release tarball.
 
-If a GitHub install fails with `ERR_PNPM_GIT_RESOLVE_FAILED` or `cannot find`, first check `git ls-remote https://github.com/Arthur0724/dsh-store.git` from the machine running DSH. A dead global `url.*.insteadOf` GitHub mirror rewrite or a proxy that cannot reach GitHub will block pnpm's Git resolution even though the repository exists; remove the broken rewrite (or use a working proxy) and retry. The release tarball above bypasses Git entirely.
+If a GitHub install fails with `ERR_PNPM_GIT_RESOLVE_FAILED` or `cannot find`, first check `git ls-remote https://github.com/Arthur0724/dsh-store.git` from the machine running DSH. A dead global `url.*.insteadOf` GitHub mirror rewrite or a proxy that cannot reach GitHub will block pnpm's Git resolution even though the repository exists; remove the broken rewrite (or use a working proxy) and retry. The release tarball above bypasses Git entirely. If an npm install fails with `ERR_PNPM_META_FETCH_FAIL` / `ENOTFOUND` for a mirror, see **Registry selection and fallback** under Background installs.
 
 ### Install locations and drives
 
@@ -90,6 +90,7 @@ Clicking any card opens the full detail view inside the Store, in the same panel
 - Build-script approval stays in the task row: blocked scripts are listed, and **Allow scripts and retry** re-runs the install with those scripts allowed. Failures show the Host's diagnostic plus **Try again** and **Dismiss**; **Cancel install** asks the Host to stop a running task, while queued tasks are removed immediately. Successful tasks show **Installed** or a restart hint.
 - **Automatic npm fallback for unusable Git sources.** If a Git-sourced plugin fails because its prepare/build step refuses a source install — for example, a repository whose built `dist/` exists only in the npm tarball — the Store retries once with the published npm package (`name@version`) and labels the task accordingly. Pending build-script approval is still offered first; if the fallback also fails, the error is shown without looping. This covers entries such as `billion-context`, where an index can pin a Git commit while the usable files are published through npm.
 - **Pre-install check for Git entries.** Before invoking the Host installer, the Store checks the pinned Git commit for a root `package.json` with a `dsh.bundle` manifest, trying raw GitHub, jsDelivr, and then the GitHub contents API. Entries that are not DSH plugins — for example a terminal coding agent miscategorized in an index — are rejected with **Not a DSH plugin** and a broken-index explanation without running pnpm. If none of the metadata sources can be reached, the check is skipped and the Host installer decides.
+- **Registry selection and fallback.** The install confirmation includes a **Registry** selector with three choices: **Auto (recommended)**, **Official npm registry (`registry.npmjs.org`)**, and **Mainland China mirror (`registry.npmmirror.com`)**. Auto first uses the registry DSH resolves for this profile, then — only when the failure is attributable to registry access (metadata fetch errors, timeouts, DNS/`ENOTFOUND`, mirror 5xx, or an explicit 404 on the package) — retries the other public registry. A registry pinned by the entry (for example `registry.npmmirror.com`) is respected and, when public, also gets the other public registry as a fallback. Private or custom registries pinned by an entry are **never** replayed against public registries; in that case Auto stays on the pinned registry. Choosing Official or Mirror explicitly overrides the entry's registry and tries the chosen registry first, then the other one. The choice is remembered in the browser (`dsh-store:v1:install-registry`). While a second attempt runs, the row says which registry is being retried and why; on failure it lists the registries tried; on success via fallback it names the registry that worked. DSH's own **Plugins → Add plugin** dialog keeps its independent registry dropdown.
 - Unfinished tasks are saved in local storage (`dsh-store:v1:install-tasks`). Reopening the Store reattaches them; after a browser reload the Store rejoins an in-flight Host request with `waitForInstall`. Only unfinished tasks are persisted. If the Host no longer knows the request (for example, DSH restarted), the row reports **Install status unknown** rather than pretending it failed or succeeded.
 - The Store uses this background installer on all of its own surfaces — the sidebar panel, the full Store page, and **Plugins → Store** — whenever the Host exposes the plugin-manager remote. The Plugins page's own plugin manager dialogs (outside this Store tab) keep DSH's native install flow. Older Hosts without the remote fall back to the native install callback where available; without streamed Host events, the task still settles through the Remote reply but shows only its final state.
 
@@ -102,10 +103,11 @@ The new sidebar and detail features are layered over the existing Store instead 
 - The right-sidebar tab is optional: if its service is unavailable it is simply not registered; the rest of the Store still works.
 - The detail page uses the built-in Markdown document component for pure Markdown READMEs and falls back to the bundled renderer for raw HTML images or when the built-in component is unavailable.
 - README source reading is layered: the browser's jsDelivr/GitHub read is additive; the Host route (`POST /api/dsh-store/readme`) and the Host's detail document remain as fallbacks when a browser read fails or the README is not at the repository root. No Store entry point or the native plugin-manager installer (outside the Store) depends on the new source reads.
-- Existing local storage keys for clicks, consent, feed cache, and **Hide unavailable** are unchanged. Unfinished background tasks use their own key (`dsh-store:v1:install-tasks`).
+- Existing local storage keys for clicks, consent, feed cache, **Hide unavailable**, and unfinished background tasks (`dsh-store:v1:install-tasks`) are unchanged. The install registry selector uses its own key (`dsh-store:v1:install-registry`).
 - The existing For you Host endpoint and request/response fields are unchanged. The custom install dialog accepts both the current Remote-wrapped `ChangeResult` and the older direct `ChangeResult` shape.
 - The background installer accepts both Remote-wrapped and legacy direct `ChangeResult` replies and reads `pendingBuilds` from both a failed result and a Remote error. Older Hosts without a remote install manager keep the native install fallback.
 - Git-source failures that clearly indicate an unprepared source install trigger a single npm fallback; other errors remain terminal until retried, and npm-sourced installs never take the fallback path.
+- Registry fallback is limited to registry-attributable failures and to public registries. A package/source error (for example a prepare-script refusal), an authentication error, or a custom private registry pinned by an entry is not retried against a public registry. Explicit Official/Mirror choices and the DSH default remain available for the user to override the entry's registry.
 - Git entries are checked for a `dsh.bundle` manifest before the Host installer runs. The check fails open when metadata cannot be fetched, so an offline CDN cannot block a valid plugin; pnpm/Host errors still surface if a valid-looking package fails later.
 - The Store still requires DSH 0.3.0-rc.x. It degrades where optional services are absent rather than failing to load.
 
@@ -119,6 +121,7 @@ The new sidebar and detail features are layered over the existing Store instead 
 - **Hide unavailable** reflects the Store's install rules. An entry whose index metadata declares no compatible version is treated as unavailable; already-installed and built-in entries remain visible.
 - Install progress is stage- and package-based, not byte-based. Git preparation/builds and other long silent steps show an indeterminate bar, elapsed time, and the latest log line; remaining-time estimates are not shown.
 - Automatic npm fallback is deliberately narrow: it triggers once for a Git-source failure that reports an unprepared source install (`dist-ready`, `ERR_PNPM_PREPARE_PACKAGE`, or a prepare refusal that points at the published package). Other Git failures show their error; install the npm package manually from **Plugins → Add plugin** if the repository is not installable from source.
+- Registry fallback cannot repair a package that is genuinely absent from both registries or a broken index entry. It covers unreachable/slow mirrors and registry-level metadata errors; when both public registries fail, the task shows the original diagnostic and the registries tried. A private or custom registry pinned by an entry is never sent to public registries automatically.
 - Some index entries are not DSH plugins at all. For example, the main dsh.so index has listed **DeepSeek-Reasonix**, a terminal coding agent whose pinned commit has no root `package.json`; installing it through DSH cannot work on any drive. The Store's preflight labels such entries **Not a DSH plugin** instead of letting pnpm fail. That is an index-entry problem, not a profile-location problem; the profile and pnpm store still live wherever DSH/pnpm are configured (often on `C:` while the program is on `D:`).
 - Background installs run in the DSH Host while the DSH app is open. Closing DSH stops them. Unfinished tasks survive a browser reload only when the Host still remembers the request; after a Host restart the task reports an unknown status.
 - Live stage/log streaming relies on the Host's `plugin-manager` events. Older Hosts without that event stream still complete installs through the Remote reply, but without live progress detail.
@@ -127,4 +130,4 @@ The new sidebar and detail features are layered over the existing Store instead 
 
 ## Releasing
 
-Update `version` and `CHANGELOG.md`, commit, then create and push a tag such as `v0.5.1`. The `Release` workflow runs the checks, creates the package tarball, and opens a GitHub Release for that tag. The `Check` workflow runs syntax and packaging checks on pushes and pull requests.
+Update `version` and `CHANGELOG.md`, commit, then create and push a tag such as `v0.6.0`. The `Release` workflow runs the checks, creates the package tarball, and opens a GitHub Release for that tag. The `Check` workflow runs syntax and packaging checks on pushes and pull requests.

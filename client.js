@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: 'dsh-store-arthur0724',
+  id: 'plugin-store',
   factory(require) {
     const React = require('react');
     const { Fragment, useEffect, useMemo, useRef, useState } = React;
@@ -33,6 +33,7 @@ window.__ModuleLoader__.load({
       feed: 'dsh-store:v1:feed',
       hideUnavailable: 'dsh-store:v1:hide-unavailable',
       installTasks: 'dsh-store:v1:install-tasks',
+      installRegistry: 'dsh-store:v1:install-registry',
     };
 
     const STRINGS = {
@@ -155,6 +156,21 @@ window.__ModuleLoader__.load({
         installNpmFallbackNote: 'Git source could not be prepared; using the published npm package {spec}.',
         installNpmFallbackDoneNote: 'Installed from the published npm package {spec} because the Git source could not be prepared.',
         installNpmFallbackFailedNote: 'Git source could not be prepared, and the npm fallback {spec} also failed.',
+        installDialogRegistry: 'Registry',
+        installRegistryAuto: 'Auto (recommended)',
+        installRegistryField: 'Registry',
+        installRegistryOfficial: 'Official npm',
+        installRegistryMirror: 'Mainland China mirror',
+        installRegistryDefault: 'DSH default',
+        installRegistryAutoHint: 'Uses your DSH registry first, then retries another public registry if it is unreachable.',
+        installRegistryPinnedPublicHint: 'This plugin pins {registry}; Auto tries it first, then retries the other public registry if needed.',
+        installRegistryPinnedPrivateHint: 'This plugin pins a custom registry ({registry}); Auto tries only that registry.',
+        installRegistryFixedHint: 'If this registry is unreachable, the Store also tries the other public registry.',
+        installRegistryDshDefault: 'DSH default registry: {registry}',
+        installRegistryUnavailableHint: 'DSH registry details are unavailable, so Auto uses the DSH default without changing registries.',
+        installRegistryRetrying: 'Previous registry was unreachable; retrying with {registry}.',
+        installRegistryTried: 'Registries tried: {registries}',
+        installRegistryFallbackDone: 'Installed via {registry} after another registry was unreachable.',
         installStageChecking: 'Checking plugin package…',
         installStageNotPlugin: 'Not a DSH plugin',
         installNotPluginMissing: 'This index entry pins a Git repository with no package.json at that commit, so it cannot be a DSH plugin. It is a broken index entry, not a drive or Store problem.',
@@ -281,6 +297,21 @@ window.__ModuleLoader__.load({
         installNpmFallbackNote: 'Git 源码无法准备，改用已发布的 npm 软件包 {spec}。',
         installNpmFallbackDoneNote: 'Git 源码无法准备，已从已发布的 npm 软件包 {spec} 安装。',
         installNpmFallbackFailedNote: 'Git 源码无法准备，npm 备用软件包 {spec} 也安装失败。',
+        installDialogRegistry: '软件源',
+        installRegistryAuto: '自动（推荐）',
+        installRegistryField: '软件源',
+        installRegistryOfficial: 'npm 官方源',
+        installRegistryMirror: '中国大陆镜像',
+        installRegistryDefault: 'DSH 默认源',
+        installRegistryAutoHint: '优先使用 DSH 配置的软件源；无法连接时自动重试另一个公共源。',
+        installRegistryPinnedPublicHint: '该插件指定了 {registry}；自动模式会先尝试它，失败时再重试另一个公共源。',
+        installRegistryPinnedPrivateHint: '该插件指定了自定义源（{registry}）；自动模式只尝试该源。',
+        installRegistryFixedHint: '优先尝试所选源；无法连接时也会重试另一个公共源。',
+        installRegistryDshDefault: 'DSH 默认源：{registry}',
+        installRegistryUnavailableHint: '无法读取 DSH 的软件源配置；自动模式只使用 DSH 默认源。',
+        installRegistryRetrying: '上一个软件源无法连接，正在改用 {registry} 重试。',
+        installRegistryTried: '已尝试的软件源：{registries}',
+        installRegistryFallbackDone: '其他软件源无法连接，已通过 {registry} 完成安装。',
         installStageChecking: '正在检查插件包…',
         installStageNotPlugin: '不是 DSH 插件',
         installNotPluginMissing: '该索引条目指向的 Git 仓库在此提交上没有 package.json，因此它不是可安装的 DSH 插件。这是索引条目本身的问题，与磁盘盘符或商店无关。',
@@ -2177,6 +2208,9 @@ window.__ModuleLoader__.load({
     const INSTALL_UNSETTLED_STATUSES = new Set(['queued', 'connecting', 'installing', 'applying', 'cancelling', 'needs-approval']);
     const INSTALL_SETTLED_STATUSES = new Set(['done', 'error', 'unknown']);
     const INSTALL_PERSISTED_STATUSES = new Set(['queued', 'connecting', 'installing', 'applying', 'cancelling', 'needs-approval']);
+    const OFFICIAL_NPM_REGISTRY = 'https://registry.npmjs.org/';
+    const MIRROR_NPM_REGISTRY = 'https://registry.npmmirror.com/';
+    const INSTALL_REGISTRY_FAILURE = /(?:ERR_PNPM_META_FETCH_FAIL|ERR_PNPM_FETCH_|ERR_PNPM_REGISTRY|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|getaddrinfo|fetch failed)/iu;
 
     const installTaskState = {
       tasks: [],
@@ -2185,6 +2219,7 @@ window.__ModuleLoader__.load({
       runtime: null,
       restored: false,
       emitTimer: null,
+      registryInfo: null,
     };
     const installLogBuffers = new Map();
 
@@ -2259,11 +2294,118 @@ window.__ModuleLoader__.load({
       task.approvedBuilds = [];
       task.restartRequired = false;
       task.cancelling = false;
+      task.registryCandidates = [];
+      task.registryTried = [];
+      task.activeRegistry = '';
+      task.registryPlanReady = false;
       task.startedAt = 0;
       task.updatedAt = Date.now();
       persistInstallTasks();
       emitInstallTasks();
       return true;
+    }
+
+    function normalizeRegistryUrl(value) {
+      if (typeof value !== 'string') return '';
+      const trimmed = value.trim();
+      if (trimmed === '') return '';
+      try {
+        const url = new URL(trimmed);
+        return `${url.origin}${url.pathname.replace(/\/+$/u, '')}/`;
+      } catch {
+        return `${trimmed.replace(/\/+$/u, '')}/`;
+      }
+    }
+
+    function isKnownPublicRegistry(value) {
+      const normalized = normalizeRegistryUrl(value);
+      return normalized !== ''
+        && (normalized === normalizeRegistryUrl(OFFICIAL_NPM_REGISTRY) || normalized === normalizeRegistryUrl(MIRROR_NPM_REGISTRY));
+    }
+
+    function registryCandidateKey(value, info) {
+      const normalized = normalizeRegistryUrl(value);
+      if (normalized !== '') return normalized;
+      const resolved = normalizeRegistryUrl(info?.resolved ?? '');
+      return resolved !== '' ? resolved : 'dsh-default';
+    }
+
+    function installRegistryLabel(value, t) {
+      const normalized = normalizeRegistryUrl(value);
+      if (normalized === '') return t('installRegistryDefault');
+      if (normalized === normalizeRegistryUrl(OFFICIAL_NPM_REGISTRY)) return t('installRegistryOfficial');
+      if (normalized === normalizeRegistryUrl(MIRROR_NPM_REGISTRY)) return t('installRegistryMirror');
+      return String(value).trim().replace(/^https?:\/\//iu, '').replace(/\/+$/u, '');
+    }
+
+    function buildInstallRegistryCandidates(task, info) {
+      const official = normalizeRegistryUrl(OFFICIAL_NPM_REGISTRY);
+      const mirror = normalizeRegistryUrl(MIRROR_NPM_REGISTRY);
+      const mode = task.registryMode === 'official' || task.registryMode === 'mirror' ? task.registryMode : 'auto';
+      const pinned = normalizeRegistryUrl(task.registry);
+      let candidates;
+      if (mode === 'official') {
+        candidates = [official, mirror];
+      } else if (mode === 'mirror') {
+        candidates = [mirror, official];
+      } else if (pinned !== '') {
+        if (pinned === official) candidates = [official, mirror];
+        else if (pinned === mirror) candidates = [mirror, official];
+        else if (isKnownPublicRegistry(pinned)) candidates = [pinned, official];
+        else candidates = [pinned];
+      } else {
+        const infoRegistry = normalizeRegistryUrl(info?.registry ?? '');
+        const resolved = normalizeRegistryUrl(info?.resolved ?? '');
+        const fallbacks = Array.isArray(info?.fallbackRegistries)
+          ? info.fallbackRegistries.map(normalizeRegistryUrl).filter(Boolean)
+          : [];
+        const publicValue = value => value === '' || isKnownPublicRegistry(value);
+        const publicDefault = info !== null && info !== undefined
+          && publicValue(infoRegistry)
+          && publicValue(resolved)
+          && fallbacks.every(publicValue);
+        candidates = publicDefault ? ['', official, mirror] : [''];
+      }
+      const seen = new Set();
+      const unique = [];
+      for (const candidate of candidates) {
+        const key = candidate === '' ? 'default' : normalizeRegistryUrl(candidate);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        unique.push(candidate);
+      }
+      return unique;
+    }
+
+    async function readInstallRegistries(manager, timeoutMs = 4000) {
+      if (manager === undefined || manager === null || typeof manager.registries !== 'function') return null;
+      let timer = null;
+      try {
+        const pending = Promise.resolve(manager.registries());
+        const answer = await Promise.race([
+          pending,
+          new Promise(resolve => {
+            timer = setTimeout(() => resolve(null), timeoutMs);
+          }),
+        ]);
+        let value = answer;
+        if (answer !== null && typeof answer === 'object' && Object.prototype.hasOwnProperty.call(answer, 'ok')) {
+          if (answer.ok !== true) return null;
+          value = answer.value;
+        }
+        if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+        return {
+          registry: typeof value.registry === 'string' && value.registry !== '' ? value.registry : null,
+          fallbackRegistries: Array.isArray(value.fallbackRegistries)
+            ? value.fallbackRegistries.filter(item => typeof item === 'string')
+            : [],
+          resolved: typeof value.resolved === 'string' && value.resolved !== '' ? value.resolved : null,
+        };
+      } catch {
+        return null;
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+      }
     }
 
     const FULL_GIT_COMMIT = /^[0-9a-f]{40}$/iu;
@@ -2434,6 +2576,11 @@ window.__ModuleLoader__.load({
         fallbackAttempted: false,
         npmFallback: false,
         registry: typeof source.registry === 'string' ? source.registry : '',
+        registryMode: source.registryMode === 'official' || source.registryMode === 'mirror' ? source.registryMode : 'auto',
+        activeRegistry: '',
+        registryCandidates: [],
+        registryTried: [],
+        registryPlanReady: false,
         status: 'queued',
         stage: 'queued',
         progress: 0,
@@ -2477,6 +2624,11 @@ window.__ModuleLoader__.load({
         fallbackAttempted: raw.fallbackAttempted === true,
         npmFallback: raw.npmFallback === true,
         registry: typeof raw.registry === 'string' ? raw.registry : '',
+        registryMode: raw.registryMode === 'official' || raw.registryMode === 'mirror' ? raw.registryMode : 'auto',
+        activeRegistry: typeof raw.activeRegistry === 'string' ? raw.activeRegistry : '',
+        registryCandidates: strings(raw.registryCandidates),
+        registryTried: strings(raw.registryTried),
+        registryPlanReady: raw.registryPlanReady === true,
         status,
         stage: typeof raw.stage === 'string' && raw.stage !== '' ? raw.stage : (status === 'needs-approval' ? 'needsApproval' : 'queued'),
         progress: finite(raw.progress, 0, 1),
@@ -2503,6 +2655,8 @@ window.__ModuleLoader__.load({
         ...task,
         pendingBuilds: [...task.pendingBuilds],
         approvedBuilds: [...task.approvedBuilds],
+        registryCandidates: [...task.registryCandidates],
+        registryTried: [...task.registryTried],
       }));
     }
 
@@ -2547,6 +2701,11 @@ window.__ModuleLoader__.load({
           fallbackAttempted: task.fallbackAttempted,
           npmFallback: task.npmFallback,
           registry: task.registry,
+          registryMode: task.registryMode,
+          activeRegistry: task.activeRegistry,
+          registryCandidates: [...task.registryCandidates],
+          registryTried: [...task.registryTried],
+          registryPlanReady: task.registryPlanReady,
           status: task.status,
           stage: task.stage,
           progress: task.progress,
@@ -2645,6 +2804,10 @@ window.__ModuleLoader__.load({
       task.stage = 'needsApproval';
       task.pendingBuilds = [...builds];
       task.approvedBuilds = [];
+      task.registryCandidates = [];
+      task.registryTried = [];
+      task.activeRegistry = '';
+      task.registryPlanReady = false;
       task.error = '';
       task.errorCode = '';
       task.cancelling = false;
@@ -2661,11 +2824,53 @@ window.__ModuleLoader__.load({
       task.errorCode = errorCode;
       task.error = typeof message === 'string' ? message : '';
       task.pendingBuilds = [];
+      task.registryCandidates = [];
+      task.registryPlanReady = false;
       task.cancelling = false;
       task.indeterminate = false;
       task.updatedAt = Date.now();
       persistInstallTasks();
       emitInstallTasks();
+    }
+
+    function advanceInstallRegistry(task, result) {
+      const diagnostic = result?.error?.diagnostic || result?.error?.message || result?.error?.code || '';
+      const registryFailure = result?.failedAt === 'registry'
+        || (result?.failedAt === undefined && INSTALL_REGISTRY_FAILURE.test(stripTerminalCodes(diagnostic)));
+      if (!registryFailure) return false;
+      if (typeof task.activeRegistry === 'string' && !task.registryTried.includes(task.activeRegistry)) {
+        task.registryTried.push(task.activeRegistry);
+      }
+      const attempted = new Set();
+      for (const value of task.registryTried) attempted.add(registryCandidateKey(value, installTaskState.registryInfo));
+      if (Array.isArray(result?.registries)) {
+        for (const entry of result.registries) {
+          attempted.add(registryCandidateKey(entry === null || entry === undefined ? '' : entry, installTaskState.registryInfo));
+        }
+      }
+      const remaining = task.registryCandidates.filter(candidate => !attempted.has(registryCandidateKey(candidate, installTaskState.registryInfo)));
+      task.registryCandidates = remaining;
+      if (remaining.length === 0) return false;
+      installLogBuffers.delete(task.id);
+      task.status = 'queued';
+      task.stage = 'queued';
+      task.requestId = '';
+      task.progress = 0;
+      task.indeterminate = false;
+      task.building = false;
+      task.packagesTotal = 0;
+      task.packagesAdded = 0;
+      task.packagesDownloaded = 0;
+      task.lastLog = '';
+      task.error = '';
+      task.errorCode = '';
+      task.pendingBuilds = [];
+      task.cancelling = false;
+      task.registryPlanReady = true;
+      task.updatedAt = Date.now();
+      persistInstallTasks();
+      emitInstallTasks();
+      return true;
     }
 
     function installTaskSettleAnswer(task, answer) {
@@ -2679,7 +2884,13 @@ window.__ModuleLoader__.load({
           const pending = pendingBuildsOf(answer.error);
           if (pending.length > 0) installTaskNeedsApproval(task, pending);
           else {
-            const diagnostic = answer.error?.message || answer.error?.code || '';
+            const failure = answer.error !== null && typeof answer.error === 'object' ? answer.error : {};
+            const diagnostic = failure.diagnostic || failure.message || failure.code || (typeof answer.error === 'string' ? answer.error : '');
+            if (advanceInstallRegistry(task, {
+              failedAt: failure.failedAt,
+              registries: failure.registries,
+              error: { diagnostic: failure.diagnostic || '', message: failure.message || '', code: failure.code || '' },
+            })) return;
             if (!startNpmFallbackIfNeeded(task, diagnostic)) installTaskFailed(task, 'error', diagnostic);
           }
           return;
@@ -2705,6 +2916,7 @@ window.__ModuleLoader__.load({
           installTaskNeedsApproval(task, pending);
           return;
         }
+        if (advanceInstallRegistry(task, result)) return;
         const diagnostic = result.error?.diagnostic || result.error?.message || result.error?.code || '';
         if (!startNpmFallbackIfNeeded(task, diagnostic)) installTaskFailed(task, 'error', diagnostic);
         return;
@@ -2720,6 +2932,8 @@ window.__ModuleLoader__.load({
       task.error = '';
       task.errorCode = '';
       task.pendingBuilds = [];
+      task.registryCandidates = [];
+      task.registryPlanReady = false;
       task.lastLog = '';
       task.updatedAt = Date.now();
       persistInstallTasks();
@@ -2729,6 +2943,34 @@ window.__ModuleLoader__.load({
     async function runInstallTask(task) {
       const manager = installPluginManager();
       const coordinates = isGitSourceTask(task) ? gitSourceCoordinates(task) : null;
+      if (!task.registryPlanReady) {
+        let info = installTaskState.registryInfo;
+        if (info === null || info === undefined) {
+          const fetched = manager !== undefined && manager !== null && typeof manager.registries === 'function'
+            ? await readInstallRegistries(manager)
+            : null;
+          if (fetched !== null) {
+            installTaskState.registryInfo = fetched;
+            info = fetched;
+          }
+        }
+        if (!installTaskState.tasks.includes(task)) {
+          if (installTaskState.activeId === task.id) installTaskState.activeId = null;
+          pumpInstallTasks();
+          return;
+        }
+        task.registryCandidates = buildInstallRegistryCandidates(task, info);
+        task.registryPlanReady = true;
+      }
+      if (task.registryCandidates.length === 0) {
+        installTaskFailed(task, 'error', '');
+        if (installTaskState.activeId === task.id) installTaskState.activeId = null;
+        pumpInstallTasks();
+        return;
+      }
+      const registry = task.registryCandidates.shift();
+      task.activeRegistry = registry;
+      if (!task.registryTried.includes(registry)) task.registryTried.push(registry);
       const requestId = newInstallId('install');
       task.requestId = requestId;
       task.status = 'connecting';
@@ -2744,7 +2986,7 @@ window.__ModuleLoader__.load({
       task.errorCode = '';
       task.pendingBuilds = [];
       task.cancelling = false;
-      task.startedAt = Date.now();
+      if (!Number.isFinite(task.startedAt) || task.startedAt <= 0) task.startedAt = Date.now();
       task.updatedAt = Date.now();
       persistInstallTasks();
       emitInstallTasks();
@@ -2771,7 +3013,7 @@ window.__ModuleLoader__.load({
         const answer = await manager.installBundle(task.spec, {
           enabled: true,
           requestId,
-          ...(task.registry !== '' ? { registry: task.registry } : {}),
+          ...(registry !== '' ? { registry } : {}),
           ...(task.approvedBuilds.length > 0 ? { approvedBuilds: [...task.approvedBuilds] } : {}),
         });
         if (installTaskState.tasks.includes(task)) installTaskSettleAnswer(task, answer);
@@ -2780,6 +3022,8 @@ window.__ModuleLoader__.load({
         if (task.cancelling) removeInstallTask(task.id);
         else {
           const diagnostic = messageOf(error);
+          if (INSTALL_REGISTRY_FAILURE.test(stripTerminalCodes(diagnostic))
+            && advanceInstallRegistry(task, { failedAt: 'registry', error: { message: diagnostic } })) return;
           if (!startNpmFallbackIfNeeded(task, diagnostic)) installTaskFailed(task, 'error', diagnostic);
         }
       } finally {
@@ -2852,6 +3096,10 @@ window.__ModuleLoader__.load({
       task.indeterminate = false;
       task.error = '';
       task.errorCode = '';
+      task.registryCandidates = [];
+      task.registryTried = [];
+      task.activeRegistry = '';
+      task.registryPlanReady = false;
       task.requestId = '';
       task.building = false;
       task.startedAt = 0;
@@ -2874,6 +3122,10 @@ window.__ModuleLoader__.load({
       task.cancelling = false;
       task.requestId = '';
       task.building = false;
+      task.registryCandidates = [];
+      task.registryTried = [];
+      task.activeRegistry = '';
+      task.registryPlanReady = false;
       task.startedAt = 0;
       task.updatedAt = Date.now();
       persistInstallTasks();
@@ -3027,6 +3279,26 @@ window.__ModuleLoader__.load({
 
     async function reattachInstallTask(task) {
       const manager = installPluginManager();
+      if (!task.registryPlanReady) {
+        let info = installTaskState.registryInfo;
+        if (info === null || info === undefined) {
+          const fetched = manager !== undefined && manager !== null && typeof manager.registries === 'function'
+            ? await readInstallRegistries(manager)
+            : null;
+          if (fetched !== null) {
+            installTaskState.registryInfo = fetched;
+            info = fetched;
+          }
+        }
+        if (!installTaskState.tasks.includes(task)) {
+          if (installTaskState.activeId === task.id) installTaskState.activeId = null;
+          pumpInstallTasks();
+          return;
+        }
+        task.registryCandidates = buildInstallRegistryCandidates(task, info);
+        task.registryPlanReady = true;
+        persistInstallTasks();
+      }
       task.startedAt = task.startedAt > 0 ? task.startedAt : Date.now();
       task.updatedAt = Date.now();
       task.indeterminate = true;
@@ -3045,16 +3317,7 @@ window.__ModuleLoader__.load({
         let result;
         if (answer !== null && typeof answer === 'object' && Object.prototype.hasOwnProperty.call(answer, 'ok')) {
           if (answer.ok !== true) {
-            if (task.cancelling) {
-              removeInstallTask(task.id);
-            } else {
-              const pending = pendingBuildsOf(answer.error);
-              if (pending.length > 0) installTaskNeedsApproval(task, pending);
-              else {
-                const diagnostic = answer.error?.message || answer.error?.code || '';
-                if (!startNpmFallbackIfNeeded(task, diagnostic)) installTaskFailed(task, 'error', diagnostic);
-              }
-            }
+            installTaskSettleAnswer(task, answer);
             return;
           }
           result = answer.value;
@@ -3083,6 +3346,8 @@ window.__ModuleLoader__.load({
         if (task.cancelling) removeInstallTask(task.id);
         else {
           const diagnostic = messageOf(error);
+          if (INSTALL_REGISTRY_FAILURE.test(stripTerminalCodes(diagnostic))
+            && advanceInstallRegistry(task, { failedAt: 'registry', error: { message: diagnostic } })) return;
           if (!startNpmFallbackIfNeeded(task, diagnostic)) installTaskFailed(task, 'error', diagnostic);
         }
       } finally {
@@ -3204,6 +3469,20 @@ window.__ModuleLoader__.load({
                 ? t('installNpmFallbackFailedNote', { spec: task.spec })
                 : t('installNpmFallbackNote', { spec: task.spec })))
         : '';
+      const registryTriedLabels = [...new Set(task.registryTried.map(value => installRegistryLabel(value, t)))];
+      const previousRegistryLabels = [...new Set(task.registryTried
+        .filter(value => value !== task.activeRegistry)
+        .map(value => installRegistryLabel(value, t)))];
+      const activeRegistryLabel = installRegistryLabel(task.activeRegistry, t);
+      const retryingNote = running && previousRegistryLabels.length > 0
+        ? t('installRegistryRetrying', { registry: activeRegistryLabel })
+        : '';
+      const registryFallbackDoneNote = done && registryTriedLabels.length > 0 && previousRegistryLabels.length > 0
+        ? t('installRegistryFallbackDone', { registry: activeRegistryLabel })
+        : '';
+      const triedNote = (failed || unknown) && registryTriedLabels.length > 0
+        ? t('installRegistryTried', { registries: registryTriedLabels.join(', ') })
+        : '';
       const buttons = [];
       if (queued) {
         buttons.push(h('button', { key: 'cancel', type: 'button', className: 'dsh-store-taskAction', onClick: () => onCancel(task.id) }, t('installDialogCancel')));
@@ -3238,6 +3517,8 @@ window.__ModuleLoader__.load({
           : null,
         detail !== '' ? h('div', { className: 'dsh-store-taskMeta' }, detail) : null,
         fallbackNote !== '' ? h('p', { className: 'dsh-store-taskHint dsh-store-taskFallback' }, fallbackNote) : null,
+        retryingNote !== '' ? h('p', { className: 'dsh-store-taskHint dsh-store-taskRegistryNote' }, retryingNote) : null,
+        registryFallbackDoneNote !== '' ? h('p', { className: 'dsh-store-taskHint dsh-store-taskFallback' }, registryFallbackDoneNote) : null,
         active && !queued && task.lastLog !== ''
           ? h('div', { className: 'dsh-store-taskLog', title: task.lastLog }, task.lastLog)
           : null,
@@ -3252,6 +3533,7 @@ window.__ModuleLoader__.load({
               rawError !== '' ? h('p', { className: 'dsh-store-taskError' }, rawError) : null,
               unknown ? h('p', { className: 'dsh-store-taskHint' }, t('installUnknownNote')) : null)
           : null,
+        triedNote !== '' ? h('p', { className: 'dsh-store-taskHint' }, triedNote) : null,
         buttons.length > 0 ? h('div', { className: 'dsh-store-taskActions' }, buttons) : null);
     }
 
@@ -3290,7 +3572,7 @@ window.__ModuleLoader__.load({
           }))));
     }
 
-    function InstallDialog({ request, t, onClose, onConfirm }) {
+    function InstallDialog({ request, t, onClose, onConfirm, registryMode, onRegistryModeChange, registryInfo }) {
       const dialogRef = useRef(null);
       const cancelRef = useRef(null);
       useEffect(() => {
@@ -3310,6 +3592,20 @@ window.__ModuleLoader__.load({
       }, []);
       const title = typeof request.title === 'string' && request.title !== '' ? request.title : request.name;
       const specText = typeof request.spec === 'string' ? request.spec : '';
+      const mode = registryMode === 'official' || registryMode === 'mirror' ? registryMode : 'auto';
+      const pinnedRegistry = typeof request.registry === 'string' ? normalizeRegistryUrl(request.registry) : '';
+      const registryHint = mode === 'official' || mode === 'mirror'
+        ? t('installRegistryFixedHint')
+        : pinnedRegistry !== ''
+          ? (isKnownPublicRegistry(pinnedRegistry)
+              ? t('installRegistryPinnedPublicHint', { registry: installRegistryLabel(pinnedRegistry, t) })
+              : t('installRegistryPinnedPrivateHint', { registry: installRegistryLabel(pinnedRegistry, t) }))
+          : registryInfo === null || registryInfo === undefined
+            ? t('installRegistryUnavailableHint')
+            : t('installRegistryAutoHint');
+      const resolvedRegistry = registryInfo !== null && registryInfo !== undefined && typeof registryInfo.resolved === 'string'
+        ? installRegistryLabel(registryInfo.resolved, t)
+        : '';
       return h('dialog', {
         ref: dialogRef,
         className: 'dsh-store-dialog',
@@ -3331,6 +3627,24 @@ window.__ModuleLoader__.load({
           : null,
         h('p', { className: 'dsh-store-dialogNote' }, t('installDialogNote')),
         h('p', { className: 'dsh-store-dialogNote dsh-store-dialogBackgroundNote' }, t('installDialogBackgroundNote')),
+        h('div', { className: 'dsh-store-dialogRegistry' },
+          h('label', { className: 'dsh-store-dialogRegistryField' },
+            h('span', { className: 'dsh-store-dialogSourceLabel' }, t('installRegistryField')),
+            h('select', {
+              className: 'dsh-store-select dsh-store-dialogRegistrySelect',
+              'aria-label': t('installRegistryField'),
+              value: mode,
+              onChange: event => {
+                if (typeof onRegistryModeChange === 'function') onRegistryModeChange(event.target.value);
+              },
+            },
+              h('option', { value: 'auto' }, t('installRegistryAuto')),
+              h('option', { value: 'official' }, t('installRegistryOfficial')),
+              h('option', { value: 'mirror' }, t('installRegistryMirror')))),
+          h('p', { className: 'dsh-store-dialogRegistryHint' }, registryHint),
+          resolvedRegistry !== '' && mode === 'auto' && pinnedRegistry === ''
+            ? h('p', { className: 'dsh-store-dialogRegistryInfo' }, t('installRegistryDshDefault', { registry: resolvedRegistry }))
+            : null),
         specText !== ''
           ? h('div', { className: 'dsh-store-dialogSource' },
               h('span', { className: 'dsh-store-dialogSourceLabel' }, t('installDialogSource')),
@@ -3338,7 +3652,7 @@ window.__ModuleLoader__.load({
           : null,
         h('div', { className: 'dsh-store-dialogActions' },
           h('button', { ref: cancelRef, type: 'button', className: 'dsh-store-action', autoFocus: true, onClick: onClose }, t('installDialogCancel')),
-          h('button', { type: 'button', className: 'dsh-store-action is-primary', onClick: () => onConfirm(request) }, t('installDialogAction')))));
+          h('button', { type: 'button', className: 'dsh-store-action is-primary', onClick: () => onConfirm({ ...request, registryMode: mode }) }, t('installDialogAction')))));
     }
 
     const TODAY_FIRST_BATCH = 5;
@@ -3362,6 +3676,11 @@ window.__ModuleLoader__.load({
       const [feedError, setFeedError] = useState(null);
       const [visibleCount, setVisibleCount] = useState(TODAY_FIRST_BATCH);
       const [installDialog, setInstallDialog] = useState(null);
+      const [installRegistryMode, setInstallRegistryMode] = useState(() => {
+        const stored = readStored(STORAGE.installRegistry, 'auto');
+        return stored === 'official' || stored === 'mirror' ? stored : 'auto';
+      });
+      const [registryInfo, setRegistryInfo] = useState(() => installTaskState.registryInfo);
       const [hideUnavailable, setHideUnavailable] = useState(() => readStored(STORAGE.hideUnavailable, true) !== false);
 
       const [indexes, setIndexes] = useState([]);
@@ -3412,6 +3731,27 @@ window.__ModuleLoader__.load({
         }
         setInstallDialog(request);
       }
+
+      function updateInstallRegistryMode(next) {
+        const mode = next === 'official' || next === 'mirror' ? next : 'auto';
+        setInstallRegistryMode(mode);
+        writeStored(STORAGE.installRegistry, mode);
+      }
+
+      useEffect(() => {
+        let cancelled = false;
+        const manager = ctx.remote?.pluginManager;
+        if (manager === undefined || manager === null || typeof manager.registries !== 'function') return undefined;
+        (async () => {
+          const info = await readInstallRegistries(manager);
+          if (cancelled || info === null) return;
+          installTaskState.registryInfo = info;
+          setRegistryInfo(info);
+        })();
+        return () => {
+          cancelled = true;
+        };
+      }, [installDialog]);
 
       function openPackageHandler(name) {
         if (typeof openPackage === 'function') {
@@ -3803,6 +4143,9 @@ window.__ModuleLoader__.load({
               ? h(InstallDialog, {
                   request: installDialog,
                   t,
+                  registryMode: installRegistryMode,
+                  onRegistryModeChange: updateInstallRegistryMode,
+                  registryInfo,
                   onClose: () => setInstallDialog(null),
                   onConfirm: request => {
                     setInstallDialog(null);
@@ -4305,6 +4648,11 @@ window.__ModuleLoader__.load({
 .dsh-store-dialogSource{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);min-width:0;}
 .dsh-store-dialogSourceLabel{font-size:11px;font-weight:600;line-height:16px;letter-spacing:.05em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary);}
 .dsh-store-dialogSpec{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
+.dsh-store-dialogRegistry{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px 12px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);}
+.dsh-store-dialogRegistryField{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;min-width:0;}
+.dsh-store-dialogRegistrySelect{flex:1 1 180px;min-width:0;max-width:100%;}
+.dsh-store-dialogRegistryHint,.dsh-store-dialogRegistryInfo{margin:0;font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
+.dsh-store-dialogRegistryInfo{color:var(--dsw-alias-label-tertiary);}
 .dsh-store-dialogActions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:4px;}
 @media (prefers-reduced-motion:reduce){.dsh-store-spinner,.dsh-store-mediaSkeleton,.dsh-store-mdSkeleton span{animation:none;}.dsh-store-switchBtn,.dsh-store-card,.dsh-store-categoryChip,.dsh-store-action{transition:none;}}
 @media (max-width:900px){
@@ -4441,6 +4789,7 @@ window.__ModuleLoader__.load({
 .dsh-store-taskMeta{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;}
 .dsh-store-taskLog{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10px;line-height:15px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .dsh-store-taskHint{margin:0;font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;}
+.dsh-store-taskRegistryNote{color:var(--dsw-alias-label-secondary);}
 .dsh-store-taskFallback{display:flex;align-items:flex-start;gap:6px;color:var(--dsw-alias-label-secondary);}
 .dsh-store-taskFallback::before{content:'';flex:none;width:6px;height:6px;margin-top:5px;border-radius:50%;background:var(--dsw-alias-brand-primary);}
 .dsh-store-taskScripts{display:flex;flex-wrap:wrap;gap:4px;min-width:0;}
@@ -4497,11 +4846,11 @@ window.__ModuleLoader__.load({
 `;
 
     function apply(ctx) {
-      ctx.effect(() => ctx.locale.register(NS, STRINGS), 'dsh-store: dictionaries');
+      ctx.effect(() => ctx.locale.register(NS, STRINGS), 'plugin-store: dictionaries');
       const t = ctx.locale.bind(NS);
-      const STORE_PANEL_ID = 'dsh-store';
-      const SIDEBAR_TAB_ID = 'dsh-store';
-      const SIDEBAR_TAB_KIND = 'dsh-store';
+      const STORE_PANEL_ID = 'plugin-store';
+      const SIDEBAR_TAB_ID = 'plugin-store';
+      const SIDEBAR_TAB_KIND = 'plugin-store';
 
       function RegisteredStore(props) {
         return h(StoreView, {
@@ -4558,7 +4907,7 @@ window.__ModuleLoader__.load({
         locale: NS,
       }, StoreMain));
 
-      ctx.effect(() => attachInstallTasks(ctx), 'dsh-store: background installs');
+      ctx.effect(() => attachInstallTasks(ctx), 'plugin-store: background installs');
 
       // The sidebar row is the obvious entry. On Hosts that have the right sidebar, selecting it
       // opens the Store beside the conversation instead of replacing the whole window. Older
@@ -4669,7 +5018,7 @@ window.__ModuleLoader__.load({
         return () => {
           if (injected !== undefined && injected !== null && typeof injected.dispose === 'function') injected.dispose();
         };
-      }, 'dsh-store: sidebar panel navigation');
+      }, 'plugin-store: sidebar panel navigation');
 
       ctx.effect(() => {
         if (typeof ctx.inject !== 'function') return undefined;
@@ -4721,7 +5070,7 @@ window.__ModuleLoader__.load({
         return () => {
           if (injected !== undefined && injected !== null && typeof injected.dispose === 'function') injected.dispose();
         };
-      }, 'dsh-store: right sidebar tab');
+      }, 'plugin-store: right sidebar tab');
     }
 
     const plugin = {
@@ -4743,6 +5092,10 @@ window.__ModuleLoader__.load({
         emitLog: installTaskLogEvent,
         installTaskById,
         persist: persistInstallTasks,
+        setRegistryInfo: value => { installTaskState.registryInfo = value; },
+        buildRegistryCandidates: buildInstallRegistryCandidates,
+        readRegistries: readInstallRegistries,
+        registryLabel: installRegistryLabel,
         StoreView,
       };
     }
